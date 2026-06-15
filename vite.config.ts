@@ -8,7 +8,7 @@ process.env.BROWSER = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.ex
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    port: process.env.PORT ? parseInt(process.env.PORT) : 5173,
+    port: process.env.PORT ? parseInt(process.env.PORT) : 5174,
     open: true,
   },
 });

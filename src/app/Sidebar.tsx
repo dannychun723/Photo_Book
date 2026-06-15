@@ -160,8 +160,13 @@ export function Sidebar() {
                     isActive ? "bg-surface-2 text-ink" : "text-ink-dim hover:bg-surface-2 hover:text-ink"
                   }`}
                 >
-                  <span className="w-3 shrink-0 text-center text-[9px] text-ink-faint">
-                    {isActive ? "▾" : "▸"}
+                  <span className="flex w-3 shrink-0 items-center justify-center text-ink-faint">
+                    <svg width="6" height="8" viewBox="0 0 6 8" fill="currentColor">
+                      {isActive
+                        ? <path d="M0 1.5L3 5.5L6 1.5" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+                        : <path d="M1.5 0L5.5 3L1.5 6" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+                      }
+                    </svg>
                   </span>
                   <span className="truncate">{project.name}</span>
                 </button>
@@ -174,10 +179,12 @@ export function Sidebar() {
                       e.stopPropagation();
                       setProjectMenuId(pmOpen ? null : project.id);
                     }}
-                    className="grid h-6 w-6 place-items-center rounded text-[13px] text-ink-faint opacity-0 transition-opacity hover:bg-surface-3 hover:text-ink group-hover:opacity-100"
+                    className="grid h-6 w-6 place-items-center rounded text-ink-faint opacity-0 transition-opacity hover:bg-surface-3 hover:text-ink group-hover:opacity-100"
                     aria-label="Project options"
                   >
-                    ···
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+                      <circle cx="7" cy="3" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="7" cy="11" r="1.1"/>
+                    </svg>
                   </button>
                   {pmOpen && (
                     <div className="absolute right-0 top-7 z-50 w-44 overflow-hidden rounded-lg border border-line bg-surface-2 py-1 shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
@@ -236,10 +243,12 @@ export function Sidebar() {
                                 e.stopPropagation();
                                 setSpreadMenuId(smOpen ? null : spread.id);
                               }}
-                              className="grid h-6 w-6 place-items-center rounded text-[12px] text-ink-faint opacity-0 transition-opacity hover:bg-surface-3 hover:text-ink group-hover/spread:opacity-100"
+                              className="grid h-6 w-6 place-items-center rounded text-ink-faint opacity-0 transition-opacity hover:bg-surface-3 hover:text-ink group-hover/spread:opacity-100"
                               aria-label="Spread options"
                             >
-                              ···
+                              <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+                                <circle cx="7" cy="3" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="7" cy="11" r="1.1"/>
+                              </svg>
                             </button>
                             {smOpen && (
                               <div className="absolute right-0 top-7 z-50 w-40 overflow-hidden rounded-lg border border-line bg-surface-2 py-1 shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
@@ -270,7 +279,9 @@ export function Sidebar() {
                       onClick={() => void handleAddSpread()}
                       className="flex w-full items-center gap-1.5 rounded-md py-[3px] pl-7 pr-3 text-left text-[11px] text-ink-faint transition-colors hover:text-ink-dim mx-0.5"
                     >
-                      <span>+</span>
+                      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="shrink-0">
+                        <line x1="5" y1="1.5" x2="5" y2="8.5"/><line x1="1.5" y1="5" x2="8.5" y2="5"/>
+                      </svg>
                       <span>Add page</span>
                     </button>
                   </div>

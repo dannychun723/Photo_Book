@@ -213,9 +213,13 @@ export function TopBar({
             title="Undo (Ctrl+Z)"
             disabled={!canUndo}
             onClick={onUndo}
-            className="flex h-8 w-8 items-center justify-center rounded-l-full text-[14px] text-[#706c63] transition-colors hover:bg-[#f5f4f0] hover:text-[#1c1917] disabled:cursor-not-allowed disabled:opacity-30"
+            className="flex h-8 w-8 items-center justify-center rounded-l-full text-[#706c63] transition-colors hover:bg-[#f5f4f0] hover:text-[#1c1917] disabled:cursor-not-allowed disabled:opacity-30"
           >
-            ↩
+            {/* Undo — counter-clockwise arc with arrow */}
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M2.5 5.5H8.5a3 3 0 0 1 0 6H6"/>
+              <path d="M2.5 5.5L5 3M2.5 5.5L5 8"/>
+            </svg>
           </button>
           <span className="h-4 w-px bg-[#e8e6e1]" />
           <button
@@ -223,9 +227,13 @@ export function TopBar({
             title="Redo (Ctrl+Shift+Z)"
             disabled={!canRedo}
             onClick={onRedo}
-            className="flex h-8 w-8 items-center justify-center rounded-r-full text-[14px] text-[#706c63] transition-colors hover:bg-[#f5f4f0] hover:text-[#1c1917] disabled:cursor-not-allowed disabled:opacity-30"
+            className="flex h-8 w-8 items-center justify-center rounded-r-full text-[#706c63] transition-colors hover:bg-[#f5f4f0] hover:text-[#1c1917] disabled:cursor-not-allowed disabled:opacity-30"
           >
-            ↪
+            {/* Redo — clockwise arc with arrow */}
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M11.5 5.5H5.5a3 3 0 0 0 0 6H8"/>
+              <path d="M11.5 5.5L9 3M11.5 5.5L9 8"/>
+            </svg>
           </button>
         </div>
 

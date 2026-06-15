@@ -22,6 +22,38 @@ const OCCASION_EMOJI: Record<Occasion, string> = {
   newborn: "👶",
 };
 
+type StoryArc = "auto" | "cinematic" | "documentary" | "gallery";
+
+const STORY_ARCS: { id: StoryArc; label: string; tagline: string; directive: string }[] = [
+  {
+    id: "auto",
+    label: "Auto",
+    tagline: "AI decides the pacing",
+    directive: "",
+  },
+  {
+    id: "cinematic",
+    label: "Cinematic arc",
+    tagline: "Opening → Climax → Closing",
+    directive:
+      "STORY ARC — CINEMATIC: Structure the book as a 5-chapter narrative. Opening (first 10%): 1–2 photos/spread, establish mood and place. Rising action (next 30%): 2–4 photos/spread, introduce people and build context. Climax (middle 20%): full-bleed hero shots, 1 photo/spread. Resolution (next 30%): quieter candid moments and details, 2–4 photos/spread. Closing (final 10%): the one image that lingers, 1 spread. Alternate dense and breather spreads throughout.",
+  },
+  {
+    id: "documentary",
+    label: "Documentary",
+    tagline: "Chronological, day-by-day",
+    directive:
+      "STORY ARC — DOCUMENTARY: Follow strict chronological order (use EXIF timestamps). Organize into chapters by location or time of day. Each chapter opens with a scene-setter spread. Vary pacing: wide establishing shots followed by detail clusters. Prefer authentic candid moments over posed shots. Caption spreads with location and time context rather than emotion.",
+  },
+  {
+    id: "gallery",
+    label: "Gallery",
+    tagline: "Visual impact — best first",
+    directive:
+      "STORY ARC — GALLERY: Lead with the single strongest image, full-bleed. Sequence remaining spreads by visual impact and composition score, not chronology. Prioritize photos with compositionScore ≥ 8 for feature positions. Use generous white space between hero images. Minimize text spreads. Think museum wall, not scrapbook.",
+  },
+];
+
 function clampSpreads(n: number) {
   return Math.max(1, Math.min(40, n));
 }
@@ -202,6 +234,7 @@ export function AIDesignDialog({ open, onClose, projectId, size, themeId }: Prop
     localStorage.setItem(`pb_ai_desc_${projectId}`, v);
   };
   const [layoutStyle, setLayoutStyle] = useState<LayoutStyle>("storyteller");
+  const [storyArc, setStoryArc] = useState<StoryArc>("auto");
   const [spreadCount, setSpreadCount] = useState<number | "auto">("auto");
   const [singleSpreadTemplateId, setSingleSpreadTemplateId] = useState<string | undefined>(undefined);
   const [socialMode, setSocialMode] = useState(false);
@@ -244,11 +277,13 @@ export function AIDesignDialog({ open, onClose, projectId, size, themeId }: Prop
     const thisAttempt = attemptCount;
     setScreen("running");
 
-    // Prepend social mode directive so the AI knows to optimize for carousel
+    // Build directive prefix: social mode + story arc + user brief
     const socialPrefix = socialMode
       ? "SOCIAL MEDIA CAROUSEL MODE: Design for Instagram/social upload. Each slide should be visually self-contained and impactful as a standalone image. Prefer full-bleed, hero, and grid layouts over text-heavy ones. Keep captions short and punchy. Avoid text-left-photo-right spreads. Use bold backgrounds and grain effects sparingly for drama. "
       : "";
-    const effectiveDescription = (socialPrefix + (userDescription.trim())).trim() || undefined;
+    const arcDirective = STORY_ARCS.find((a) => a.id === storyArc)?.directive ?? "";
+    const arcPrefix = arcDirective ? arcDirective + " " : "";
+    const effectiveDescription = (socialPrefix + arcPrefix + userDescription.trim()).trim() || undefined;
 
     try {
       await runAIDesign(
@@ -374,6 +409,37 @@ export function AIDesignDialog({ open, onClose, projectId, size, themeId }: Prop
               <p className="mt-1 text-right text-[10px] text-ink-faint">{userDescription.length}/1000</p>
             )}
           </div>
+
+          {/* Story Arc */}
+          {!socialMode && (
+            <div>
+              <label className="mb-2 block text-[12px] font-medium text-ink-dim">
+                Story arc <span className="font-normal text-ink-faint">(how the book is sequenced)</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {STORY_ARCS.map((arc) => {
+                  const active = storyArc === arc.id;
+                  return (
+                    <button
+                      key={arc.id}
+                      type="button"
+                      onClick={() => setStoryArc(arc.id)}
+                      className={`rounded-lg border px-3 py-2.5 text-left transition-colors duration-150 ${
+                        active
+                          ? "border-accent bg-surface-2"
+                          : "border-line bg-surface-0 hover:bg-surface-1"
+                      }`}
+                    >
+                      <p className={`text-[12px] font-medium leading-tight ${active ? "text-ink" : "text-ink-dim"}`}>
+                        {arc.label}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-ink-faint">{arc.tagline}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Layout Style */}
           <div>
