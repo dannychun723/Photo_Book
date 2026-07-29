@@ -156,6 +156,17 @@ export interface TextBlock {
   fontWeight?: string;
   fontStyle?: "normal" | "italic" | "bold";
   fontColor?: string; // explicit color override; absent = use theme fill
+  // Text effects — all optional; absent = no effect
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  stroke?: string;
+  strokeWidth?: number;
+  letterSpacing?: number;
+  textDecoration?: "underline" | "line-through";
+  uppercase?: boolean;
+  textOpacity?: number;
 }
 
 export interface Spread {

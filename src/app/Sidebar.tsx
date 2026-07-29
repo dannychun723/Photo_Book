@@ -292,8 +292,9 @@ export function Sidebar() {
         })}
       </div>
 
-      {/* Admin panel link */}
-      <div className="shrink-0 border-t border-line px-2 py-2">
+      {/* Version + Admin link */}
+      <div className="shrink-0 border-t border-line px-2 pt-1.5 pb-2">
+        <p className="select-none px-2.5 pb-1 text-[9px] text-ink-faint/50">v{__APP_VERSION__}</p>
         <a
           href="/?admin=true"
           target="_blank"
@@ -304,7 +305,7 @@ export function Sidebar() {
             <rect x="3" y="11" width="18" height="11" rx="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" strokeLinecap="round" />
           </svg>
-          Admin panel
+          Admin
         </a>
       </div>
 

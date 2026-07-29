@@ -14,7 +14,7 @@ import type { ThemeId } from "../model/types";
 import { analyzePhotos } from "./analyzePhotos";
 import { designBook } from "./designBook";
 import type { AISpreadDesign, Occasion, LayoutStyle, PhotoAnalysis } from "./types";
-import { lookupPreset, isColorDark, TYPOGRAPHY_PRESETS } from "./typographyPresets";
+import { lookupPreset, TYPOGRAPHY_PRESETS } from "./typographyPresets";
 import type { TypographyPreset } from "./typographyPresets";
 
 export type AIPhase = "analyzing" | "designing" | "writing" | "done" | "error";
@@ -40,8 +40,8 @@ function buildAITexts(
   const m = 15;
   const blocks: TextBlock[] = [];
 
-  // Determine if this spread has a dark background — affects text color choice.
-  const bgDark = design.bgColor ? isColorDark(design.bgColor) : false;
+  // Background is always white — always use dark text colors
+  const bgDark = false;
 
   const make = (
     role: TextRole,
@@ -66,13 +66,13 @@ function buildAITexts(
       // Left page is a dedicated text zone — no photo overlap possible
       if (design.title)   blocks.push(make("heading", design.title,   m * 1.5, pageH * 0.28, pageW - 3 * m, "left"));
       if (design.body)    blocks.push(make("body",    design.body,    m * 1.5, pageH * 0.44, pageW - 3 * m, "left"));
-      if (design.caption) blocks.push(make("caption", design.caption, m * 1.5, pageH * 0.80, pageW - 3 * m, "left"));
+      if (design.caption) blocks.push(make("caption", design.caption, m * 1.5, pageH * 0.70, pageW - 3 * m, "left"));
       break;
 
     case "breather-right":
-      // Left page is white space — chapter title lives here
+      // Left page is white space — chapter title + caption live here
       if (design.title)   blocks.push(make("heading", design.title,   m, pageH * 0.36, pageW - 3 * m, "left"));
-      if (design.caption) blocks.push(make("caption", design.caption, m, design.title ? pageH * 0.52 : pageH * 0.44, pageW - 3 * m, "left"));
+      if (design.caption) blocks.push(make("caption", design.caption, m, design.title ? pageH * 0.48 : pageH * 0.40, pageW - 3 * m, "left"));
       break;
 
     case "panoramic-spread": {
@@ -80,8 +80,8 @@ function buildAITexts(
       const photoW = spreadW - 2 * m;
       const photoH = Math.min(pageH - 2 * m, photoW / 3);
       const photoTop = (pageH - photoH) / 2;
-      // Only add caption below — title above risks overlap on narrow top margins
-      if (design.caption) blocks.push(make("caption", design.caption, m, photoTop + photoH + 7, spreadW - 2 * m, "center"));
+      // Caption below the photo strip; wider zone fits longer sentences
+      if (design.caption) blocks.push(make("caption", design.caption, m, photoTop + photoH + 6, spreadW - 2 * m, "center"));
       break;
     }
 
@@ -240,12 +240,8 @@ export async function runAIDesign(
       // Apply per-spread border style from AI design
       if (design.borderStyle) spread.borderDefault = design.borderStyle;
 
-      // Apply AI background color / gradient
-      if (design.bgColor) {
-        spread.bg = design.bgColorB
-          ? { type: "gradient", color: design.bgColor, colorB: design.bgColorB }
-          : { type: "solid", color: design.bgColor };
-      }
+      // Always white — user adjusts per-spread background manually after generation
+      spread.bg = { type: "solid", color: "#ffffff" };
 
       // Apply AI film grain to all photos in this spread
       if ((design.photoGrain ?? 0) > 0) {

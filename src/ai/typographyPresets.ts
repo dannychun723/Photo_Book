@@ -89,6 +89,20 @@ export const TYPOGRAPHY_PRESETS: TypographyPreset[] = [
     body:    { family: "Raleway, Arial, sans-serif",            weight: "400", darkColor: "#444444", lightColor: "#cccccc" },
     caption: { family: "Raleway, Arial, sans-serif",            weight: "300", darkColor: "#888888", lightColor: "#aaaaaa" },
   },
+  {
+    name: "Kinfolk Minimal",
+    description: "Marcellus heading · DM Sans body/caption. Extreme restraint à la Kinfolk/Cereal — gallery editorial, luxury lifestyle, fine-art travel.",
+    heading: { family: "Marcellus, Georgia, serif",             weight: "400", darkColor: "#0e0e0e", lightColor: "#f5f5f5" },
+    body:    { family: "'DM Sans', Arial, sans-serif",          weight: "300", darkColor: "#404040", lightColor: "#c8c8c8" },
+    caption: { family: "'DM Sans', Arial, sans-serif",          weight: "300", darkColor: "#909090", lightColor: "#b0b0b0" },
+  },
+  {
+    name: "Family Warmth",
+    description: "Nunito heading · Source Sans 3 body/caption. Rounded, friendly warmth — family, newborn, casual events.",
+    heading: { family: "Nunito, Arial, sans-serif",             weight: "700", darkColor: "#1e1a16", lightColor: "#f5efe8" },
+    body:    { family: "'Source Sans 3', Arial, sans-serif",    weight: "400", darkColor: "#4a4038", lightColor: "#d0c8bc" },
+    caption: { family: "'Source Sans 3', Arial, sans-serif",    weight: "300", darkColor: "#8a8078", lightColor: "#aaa098" },
+  },
 ];
 
 export function lookupPreset(name: string): TypographyPreset | null {

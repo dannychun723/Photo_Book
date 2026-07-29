@@ -43,14 +43,17 @@ function pickTemplates(attempt: number): string {
     .join("\n");
 }
 
-// Different editorial personas shift the AI's creative voice on each regeneration
+// Different editorial personas shift the AI's creative voice on each regeneration.
+// Each references a specific real-world aesthetic so the AI has a concrete target.
 const CREATIVE_PERSONAS = [
-  "You are a world-class photobook creative director. Your designs are cinematic, emotionally resonant, and visually sophisticated — the kind of editorial quality seen in fine-art photography books.",
-  "You are a bold documentary photography editor. Your designs are raw, authentic, and rhythmically powerful — images flow like a film reel, honest and unapologetic.",
-  "You are a luxury fine-art book designer. Your designs breathe — generous white space, deliberate pacing, each spread a moment of stillness before the next revelation.",
-  "You are an avant-garde editorial art director. Your designs surprise — unexpected juxtapositions, bold rhythm changes, images that challenge predictable sequences.",
-  "You are an intimate portrait book specialist. Your designs build emotional connection — close moments, breathing room, a story told through faces, gestures, and quiet details.",
-  "You are a high-energy magazine creative director. Your designs crackle with momentum — dense clusters, dramatic hero shots, the pace of a magazine spread at its peak.",
+  "You are a photobook creative director in the tradition of MILK Books and Artifact Uprising — cinematic sequencing, generous oxygen between images, every spread earns its place. Your hero shots are genuinely breathtaking, your breather spreads feel intentional rather than empty, and your captions are so spare they sting.",
+  "You are a documentary photography editor channelling the narrative intensity of Magnum Photos books and National Geographic anthologies — chronological truth, raw candid moments promoted over posed shots, rhythm that pulses like a film cut. You resist prettiness in favour of honest impact.",
+  "You are a luxury editorial art director inspired by Kinfolk and Cereal magazine — extreme restraint, white space used as a design element, single images given the entire spread to breathe. You pick the one photograph that says everything and resist the urge to add more.",
+  "You are an avant-garde art book designer in the tradition of Wolfgang Tillmans and Alec Soth photobooks — unexpected pairings, rhythm breaks that feel intentional rather than chaotic, juxtapositions that create meaning beyond individual images. You surprise without confusing.",
+  "You are an intimate portrait specialist channelling the quiet intimacy of Sally Mann and Rineke Dijkstra — you build emotional closeness through proximity and repetition, letting faces and gestures carry chapters, with detail spreads that punctuate like a held breath.",
+  "You are a high-end wedding and lifestyle magazine art director in the tradition of Vogue Weddings and BRIDES — dramatic hero shots alternating with tender candid clusters, the pacing of a magazine at its editorial peak, captions that read like poetry not journalism.",
+  "You are a family documentary photographer in the tradition of Day One and Chatbooks — you celebrate the ordinary that becomes extraordinary in retrospect. Messy kitchens and backyard light, not posed smiles. Your sequences read like a family's real daily rhythm: morning light, a homework corner, a child asleep. The book should feel as if it was made by someone who was actually there.",
+  "You are a fine-art newborn and lifestyle portrait photographer in the tradition of modern organic newborn photography — soft window light, linen textures, the geometry of tiny hands against soft blankets. Your sequences move from the environmental (the nursery, the garden, a sibling's gaze) to the intimate (a sleeping face, a curled hand, a first yawn). Grain is welcome; clinical cleanliness is not.",
 ];
 
 // Tool input schema — produces complete, print-ready spreads including wording and typography.
@@ -70,8 +73,9 @@ function buildDesignTool() {
           description:
             "Choose ONE typography preset for the ENTIRE book — applied consistently to all heading, body, and caption text on every spread. " +
             "Pick based on occasion and mood: weddings/portraits/heritage → Classic Editorial, Romantic Script, or Luxury Cinzel; " +
-            "travel/events/documentary → Documentary or Modern Bold; family/newborn → Warm Humanist or Contemporary Fraunces; " +
-            "fine-art/gallery → Minimal Clean or Editorial Contrast; all-serif richness → Heritage Serif.",
+            "travel/events/documentary → Documentary or Modern Bold; family/newborn → Family Warmth or Warm Humanist; " +
+            "fine-art/gallery/luxury lifestyle → Kinfolk Minimal or Minimal Clean; editorial contrast → Editorial Contrast; " +
+            "fine-art with depth → Contemporary Fraunces; all-serif richness → Heritage Serif.",
         },
         spineColor: {
           type: "string" as const,
@@ -101,7 +105,7 @@ function buildDesignTool() {
               title: {
                 type: "string" as const,
                 description:
-                  "Heading text — 2–4 words max, punchy and editorial. REQUIRED for 'text-left-photo-right' and 'breather-right'. Optional for panoramic spreads.",
+                  "Heading text — 6–10 words, a complete descriptive phrase that tells a small story about this moment. REQUIRED for 'text-left-photo-right' and 'breather-right'. Not a single noun or adjective — write a phrase: 'The afternoon she learned to throw stones', 'Everything golden at the edge of the lake'.",
               },
               body: {
                 type: "string" as const,
@@ -111,23 +115,13 @@ function buildDesignTool() {
               caption: {
                 type: "string" as const,
                 description:
-                  "Ultra-short caption ≤5 words: a place name, date, or single atmospheric phrase. Favour brevity — one powerful word beats five average ones.",
+                  "Caption: 1–2 complete sentences (15–30 words). Write evocatively — describe the moment, the feeling, or the context. Not a label; a sentence that earns its place beside the photo.",
               },
               borderStyle: {
                 type: "string" as const,
                 enum: ["none", "white", "keyline"],
                 description:
                   "'none' = photos fill edge to edge (cinematic). 'white' = elegant white mat frame. 'keyline' = subtle gray outline (editorial).",
-              },
-              bgColor: {
-                type: "string" as const,
-                description:
-                  "Optional CSS color for spread background (e.g. '#1a1a2e', 'rgb(240,230,210)'). Omit to use theme default. Use sparingly — max 2–3 spreads per book, and only when the mood demands it (dark drama, warm nostalgia, etc.).",
-              },
-              bgColorB: {
-                type: "string" as const,
-                description:
-                  "Optional gradient end color. When set alongside bgColor, creates a top-to-bottom linear gradient background. Leave unset for solid color.",
               },
               photoGrain: {
                 type: "number" as const,
@@ -201,6 +195,8 @@ export async function designBook(
     role: a.suggestedRole,
     chapter: a.chapter,
     color: a.colorTemperature ?? "neutral",
+    mood: a.mood ?? "serene",
+    light: a.lightQuality ?? "soft",
     date: dateGroupByPhotoId.get(a.photoId) ?? "D1",
   }));
 
@@ -231,10 +227,15 @@ ${availableTemplates}
 LAYOUT STYLE: ${styleConfig.label} (image:whitespace = ${styleConfig.ratio})
 ${styleConfig.templateBias}
 
+3-ACT NARRATIVE ARC — structure the book as a story in three movements:
+• ACT 1 – ESTABLISH (first 15–20% of spreads): Set the world before the people. Open with atmosphere — landscape, venue, environmental details, golden light on a surface. No faces or group portraits until the scene is established; the reader must feel the place before they meet the subjects.
+• ACT 2 – DEVELOP (middle 60–70% of spreads): Tell the story chronologically within each date group. Build toward an emotional peak at roughly the 2/3 mark — the ceremony kiss, the summit view, the child's first laugh. Your highest-scoring hero shots belong here.
+• ACT 3 – RESOLVE (final 15–20% of spreads): Pull back and exhale. Choose intimate close-ups, quiet gestures, detail shots that echo the opening's atmosphere, or a wide receding view. Each spread should feel gentler than the one before it.
+
 CORE LAYOUT RULES — follow every one precisely:
-1. Spread 1: MUST be full-bleed-spread or panoramic-spread (most striking image — sets the entire mood)
-2. Final spread: MUST be full-bleed-spread or breather-right (calm, reflective closer)
-3. Visual rhythm: NO template repeated on back-to-back spreads; insert breather-right after any grid spread
+1. Spread 1 (OPENING IMAGE): MUST be full-bleed-spread or panoramic-spread. Select the most atmospheric, scene-setting photo — a wide landscape, venue exterior, environmental detail, or a golden-light moment. NEVER use a portrait or group shot here; the opening establishes a world before introducing people.
+2. Final spread (CLOSING IMAGE): MUST be full-bleed-spread or breather-right. Select the most intimate, quiet, or retrospective photo — a tender gesture, a close detail, or a receding view that signals the story is complete. The closing image should feel like the story breathing out.
+3. Visual rhythm: NO template repeated on back-to-back spreads; insert breather-right after any grid spread. Beat rhythm within each chapter: aim for a hero → detail/grid → detail/grid → hero arc (4–6 spreads per chapter) — one cinematic hero, two or three multi-photo spreads, then another hero before the chapter break.
 4. Hero treatment: any photo with key=true or role="hero" MUST go in a hero-position template
 5. MANDATORY: Use ALL ${analyses.length} photo IDs exactly once — assign every single photo ID to a frame. Never duplicate, never omit. Add extra spreads beyond ${targetSpreads} if needed to fit all photos
 6. Color harmony: group photos with matching color temperature (warm/cool/neutral) on adjacent spreads where natural — avoid jarring warm→cool transitions mid-chapter
@@ -248,12 +249,18 @@ CORE LAYOUT RULES — follow every one precisely:
 9. Template IDs: use exact identifiers from the list above
 
 TEXT RULES — short, clean, eye-catching wording only:
-• "text-left-photo-right": set title (2–4 punchy words, impact over length) + body (evocative prose — write as much as the moment deserves, one or two rich sentences; avoid generic filler)
-• "breather-right": set title (2–3 words only — quiet, poetic, memorable)
+• "text-left-photo-right": set title (6–10 words — a descriptive phrase, not a label: "The afternoon she learned to throw stones") + body (evocative prose, one or two rich sentences)
+• "breather-right": set title (6–10 words — quiet, poetic, a complete thought: "Everything golden at the edge of the lake")
 • "panoramic-spread": set caption (≤6 words — location or single atmospheric word/phrase)
-• "portrait-landscape", "two-up", "hero-left-details", "hero-right-details", "pano-strip", "square-strip": set caption only (≤5 words — date, place, or single mood word)
-• TONE: minimal, editorial, typographer-approved — less is always more; never fill space with long text
-• Match the ${occasion} aesthetic — weddings: "I Do.", "Golden Hour", "Always"; travel: "Rome, 6am", "Beyond the Ridge"; family: "Home", "Sunday Light"
+• "portrait-landscape", "two-up", "hero-left-details", "hero-right-details", "pano-strip", "square-strip": set caption (1–2 sentences, 15–25 words — describe the moment or emotion)
+• CAPTIONS must be full sentences, not labels. Write 15–30 words that say something true about the photo: the light, the feeling, a small detail that would otherwise go unnoticed. Think photo essay, not Instagram hashtag.
+• Caption tone by occasion — write with this register:
+  - wedding: lyrical & intimate — describe the tenderness, the light, the faces. "She laughed so hard her shoulders shook, and he couldn't stop watching her."
+  - travel: present-tense observation — "The market is already full at six, and the coffee arrives sweet and thick in a glass the size of a fist."
+  - family: warm, specific, unhurried — "Sunday mornings smell like toast and have no agenda. The kids still wear pyjamas at noon."
+  - portrait: spare and precise — "The light came through the gap in the curtain at exactly the right angle, and she didn't move."
+  - event: alive, in the room — "The room erupted the moment the announcement was made, and for a few seconds nobody remembered to be composed."
+  - newborn: quietly in awe — "Ten days old and already so sure of exactly where she wants to be."
 • Never write generic filler like "A beautiful moment", "precious memories", or anything clichéd
 
 BORDER RULES — set borderStyle for every spread:
@@ -262,16 +269,30 @@ BORDER RULES — set borderStyle for every spread:
 • text-left-photo-right, breather-right → "none"
 • Override allowed if a specific mood calls for it
 
-BACKGROUND COLOR RULES — use bgColor/bgColorB sparingly for maximum impact:
-• Only apply to 2–3 spreads maximum in the whole book — overuse kills the effect
-• Use for: opening/closing full-bleed spreads with dark dramatic photos, chapter-break breather spreads with a distinct mood, or the front/back cover spreads
-• Suggested approaches: dark cinematic (#0d0d0d, '#1a1a2e') for night/moody shots; warm cream (#f5ede0, '#e8d5b7') for golden-hour or nostalgic content; gradient pairs for extra depth
-• Most spreads should omit bgColor entirely and use the theme's paper background
-
 GRAIN RULES — add photoGrain for vintage/film aesthetic:
 • Use photoGrain 15–25 on 2–3 spreads for subtle film texture; 30–40 for heavy vintage look
-• Match grain to photo mood: old family shots, black & white, moody/dramatic content benefit most
-• Modern clean portraits, bright events → omit grain (0 or unset)
+• light="golden" or light="dramatic" spreads: grain 15–25 enhances the mood
+• light="harsh" or light="overcast" spreads: grain can soften and add character (20–30)
+• Modern clean portraits (light="soft"), bright event photos → omit grain
+
+MOOD-DRIVEN LAYOUT — use each photo's mood and light fields to guide placement:
+• mood="dramatic" + light="dramatic"|"backlit" → full-bleed-spread or hero position; dark bgColor optional
+• mood="tender" + light="soft"|"golden" → breather-right or two-up; warm cream bgColor optional
+• mood="joyful" + mood="energetic" → cluster together in grid-2x2 or pano-strip for an energy burst
+• mood="serene" + light="golden" → panoramic-spread; let the light carry the spread
+• mood="melancholy" → full-bleed with grain, or breather with spare poetic caption
+• Adjacent spreads: avoid dramatic→joyful cuts with no transition — insert a serene or tender spread between them
+• "golden" light photos are your most precious assets — reserve them for hero or full-bleed positions, never bury in grids
+
+NEGATIVE RULES — these patterns kill the quality of any photobook:
+• NEVER place three or more landscape-orientation hero shots on consecutive spreads without a portrait or detail break
+• NEVER use grid-3x3 more than once in the entire book — it exhausts the eye
+• NEVER write generic one-word captions like "Golden", "Memories", or "Together" — say something real
+• NEVER assign a filler-role photo to a hero frame (full-bleed-spread, panoramic-spread, or the large slot in hero-left/right-details)
+• NEVER repeat the same template on back-to-back spreads (already a core rule — this is a reminder it cannot be waived)
+• NEVER use generic chapter labels like "Photos", "Memories", "Chapter 1" — every label must be evocative and specific
+• NEVER put more than 2 text-left-photo-right spreads in any 6-spread window — excessive text breaks visual flow
+• AVOID placing cool-temperature photos immediately after warm-temperature photos with no transition spread
 
 COVER RULES:
 • If this book has ≥ 3 spreads, set pageRole: "front-cover" on the first spread and pageRole: "back-cover" on the last spread

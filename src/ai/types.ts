@@ -28,6 +28,8 @@ export interface PhotoAnalysis {
   chapter: string;           // narrative chapter label (R-S2)
   colorTemperature?: "warm" | "cool" | "neutral"; // drives color-harmony sequencing
   cropHint?: "center" | "left-third" | "right-third" | "top" | "bottom"; // smart initial crop
+  mood?: "joyful" | "tender" | "dramatic" | "serene" | "energetic" | "melancholy"; // emotional register
+  lightQuality?: "golden" | "soft" | "dramatic" | "harsh" | "backlit" | "overcast"; // light character
 }
 
 // ─── Layout Style ──────────────────────────────────────────────────────────────

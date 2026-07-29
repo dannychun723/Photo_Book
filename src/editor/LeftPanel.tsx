@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { db } from "../db/db";
-import { hasApiKey, saveApiKey, clearApiKey } from "../ai/client";
+import { hasApiKey, saveApiKey, clearApiKey, getClient } from "../ai/client";
 import { runAIDesign, type AIProgress } from "../ai/runAIDesign";
 import { applyBookDesign, applyTemplateToSpread, setSpreadBorderDefault, updateSpread } from "../db/spreadOps";
 import { TEMPLATES, templateCtx, type LayoutTemplate } from "../layout/templates";
@@ -614,6 +614,44 @@ const CATEGORY_LABELS: Record<FontCategory, string> = {
   all: "All", serif: "Serif", sans: "Sans", script: "Script", display: "Display", mono: "Mono",
 };
 
+type TextEffectFields = Partial<Pick<TextBlock,
+  "shadowColor" | "shadowBlur" | "shadowOffsetX" | "shadowOffsetY" |
+  "stroke" | "strokeWidth" | "letterSpacing" | "uppercase" | "textOpacity" | "textDecoration">>;
+
+async function generateAITextEffect(description: string): Promise<TextEffectFields> {
+  const client = getClient();
+  const msg = await client.messages.create({
+    model: "claude-haiku-4-5-20251001",
+    max_tokens: 200,
+    messages: [{
+      role: "user",
+      content: `You are a text-effects engine for a photobook design app. Convert this description into Konva.js Text node effect properties.
+
+Available properties (all optional — only include what's needed):
+• shadowColor — CSS color string (enables shadow when present)
+• shadowBlur — 0 = hard edge, 6–10 = natural drop shadow, 15–25 = glow/haze
+• shadowOffsetX — horizontal offset px (positive = right); 0 for pure glow
+• shadowOffsetY — vertical offset px (positive = down); 0 for pure glow
+• stroke — CSS color string (enables outline when present)
+• strokeWidth — 0.5–1.5 = hairline, 2–3 = bold outline
+• letterSpacing — 0 = normal, 4–8 = spaced, 10+ = ultra-wide editorial
+• uppercase — true = ALL CAPS
+• textDecoration — "underline" or "line-through" only
+• textOpacity — 0–1 (omit unless opacity is specifically requested)
+
+Description: "${description}"
+
+Reply with ONLY a compact JSON object, nothing else. Examples:
+"glowing cyan neon" → {"shadowColor":"rgba(0,230,180,0.9)","shadowBlur":22,"shadowOffsetX":0,"shadowOffsetY":0}
+"retro bold stamp" → {"stroke":"#000000","strokeWidth":2.5,"uppercase":true,"letterSpacing":3}
+"floating soft shadow" → {"shadowColor":"rgba(0,0,0,0.2)","shadowBlur":22,"shadowOffsetX":0,"shadowOffsetY":14}`
+    }],
+  });
+  const text = (msg.content[0] as { type: string; text: string }).text.trim();
+  const json = text.replace(/^```json?\s*/i, "").replace(/```\s*$/i, "").trim();
+  return JSON.parse(json) as TextEffectFields;
+}
+
 function TextTab({
   activeSpreadId,
   activeSpread,
@@ -711,6 +749,43 @@ function TextTab({
       ...s,
       texts: s.texts.map((t) => ({ ...t, fontFamily: selectedFont, fontSize })),
     }));
+  };
+
+  const [effectDesc, setEffectDesc] = useState("");
+  const [effectLoading, setEffectLoading] = useState(false);
+  const [effectError, setEffectError] = useState<string | null>(null);
+
+  const clearTextEffects = async () => {
+    if (!activeSpreadId || !selectedText) return;
+    const tid = selectedText.id;
+    await updateSpread(activeSpreadId, (s) => ({
+      ...s,
+      texts: s.texts.map((t) => {
+        if (t.id !== tid) return t;
+        const { shadowColor: _sc, shadowBlur: _sb, shadowOffsetX: _sx, shadowOffsetY: _sy,
+                stroke: _st, strokeWidth: _sw, letterSpacing: _ls, uppercase: _uc,
+                textOpacity: _to, textDecoration: _td, ...rest } = t;
+        return rest as TextBlock;
+      }),
+    }));
+  };
+
+  const applyAIEffect = async () => {
+    if (!activeSpreadId || !selectedText || !effectDesc.trim()) return;
+    setEffectLoading(true);
+    setEffectError(null);
+    try {
+      const fields = await generateAITextEffect(effectDesc.trim());
+      const tid = selectedText.id;
+      await updateSpread(activeSpreadId, (s) => ({
+        ...s,
+        texts: s.texts.map((t) => (t.id === tid ? { ...t, ...fields } : t)),
+      }));
+    } catch (e) {
+      setEffectError(e instanceof Error ? e.message : "Generation failed");
+    } finally {
+      setEffectLoading(false);
+    }
   };
 
   const textTypes: { role: TextRole; label: string; desc: string }[] = [
@@ -866,6 +941,44 @@ function TextTab({
               </button>
             );
           })
+        )}
+      </div>
+
+      {/* ── AI Text Effects ── */}
+      <div className="sticky bottom-0 border-t border-line bg-surface-1 px-3 py-3">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-[9px] font-semibold uppercase tracking-wider text-ink-faint">AI Effect</p>
+          {selectedText && (
+            <button
+              type="button"
+              onClick={() => void clearTextEffects()}
+              className="text-[9px] text-ink-faint transition-colors hover:text-ink-dim"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={effectDesc}
+            onChange={(e) => setEffectDesc(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void applyAIEffect(); }}
+            disabled={!selectedText || effectLoading}
+            placeholder={selectedText ? "e.g. glowing gold neon outline…" : "Select a text block first"}
+            className="min-w-0 flex-1 rounded-lg border border-line bg-surface-0 px-2.5 py-1.5 text-[11px] text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none disabled:opacity-40"
+          />
+          <button
+            type="button"
+            disabled={!selectedText || !effectDesc.trim() || effectLoading}
+            onClick={() => void applyAIEffect()}
+            className="shrink-0 rounded-lg bg-accent px-2.5 py-1.5 text-[11px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-35"
+          >
+            {effectLoading ? "…" : "✦"}
+          </button>
+        </div>
+        {effectError && (
+          <p className="mt-1.5 text-[10px] text-red-400">{effectError}</p>
         )}
       </div>
     </div>

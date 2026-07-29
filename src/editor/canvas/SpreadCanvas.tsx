@@ -184,7 +184,20 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
     const bold   = parseInt(weight) >= 600 || style === "bold";
     const italic = style === "italic";
     const konvaStyle = bold && italic ? "bold italic" : bold ? "bold" : italic ? "italic" : "normal";
-    return { fontFamily: family, fontSize: size, fontStyle: konvaStyle, fill: t.fontColor ?? base.fill };
+    return {
+      fontFamily: family, fontSize: size, fontStyle: konvaStyle, fill: t.fontColor ?? base.fill,
+      shadowEnabled:  !!(t.shadowColor),
+      shadowColor:    t.shadowColor    ?? "rgba(0,0,0,0.5)",
+      shadowBlur:     t.shadowBlur     ?? 4,
+      shadowOffsetX:  t.shadowOffsetX  ?? 2,
+      shadowOffsetY:  t.shadowOffsetY  ?? 2,
+      strokeEnabled:  !!(t.stroke && (t.strokeWidth ?? 0) > 0),
+      stroke:         t.stroke         ?? "#000000",
+      strokeWidth:    t.strokeWidth    ?? 1,
+      letterSpacing:  t.letterSpacing  ?? 0,
+      textDecoration: t.textDecoration ?? "",
+      opacity:        t.textOpacity    ?? 1,
+    };
   };
 
 
@@ -1286,7 +1299,7 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
                       y={offsetY + textBlock.y * scale}
                       width={textBlock.width * scale}
                       height={textBlock.height ? textBlock.height * scale : undefined}
-                      text={textBlock.text}
+                      text={textBlock.uppercase ? textBlock.text.toUpperCase() : textBlock.text}
                       fontSize={style.fontSize}
                       fontFamily={style.fontFamily}
                       fontStyle={style.fontStyle}
@@ -1294,6 +1307,17 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
                       align={textBlock.align}
                       verticalAlign={textBlock.verticalAlign ?? "top"}
                       rotation={textBlock.rotation}
+                      shadowEnabled={style.shadowEnabled}
+                      shadowColor={style.shadowColor}
+                      shadowBlur={style.shadowBlur}
+                      shadowOffsetX={style.shadowOffsetX}
+                      shadowOffsetY={style.shadowOffsetY}
+                      strokeEnabled={style.strokeEnabled}
+                      stroke={style.stroke}
+                      strokeWidth={style.strokeWidth}
+                      letterSpacing={style.letterSpacing}
+                      textDecoration={style.textDecoration}
+                      opacity={style.opacity}
                       draggable
                       onClick={() => {
                         setSelectedTextId(textBlock.id);

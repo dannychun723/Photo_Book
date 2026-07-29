@@ -64,7 +64,7 @@ export async function analyzePhotos(
       continue;
     }
 
-    const prompt = `Analyze these ${imageBlocks.length} photos for a ${occasion} photobook.
+    const prompt = `Analyze these ${imageBlocks.length} photos for a ${occasion} photobook. Be precise — your scores drive template and pacing decisions.
 
 For each photo in order, output a JSON array — one object per photo:
 [
@@ -75,19 +75,30 @@ For each photo in order, output a JSON array — one object per photo:
     "suggestedRole": "hero|detail|filler",
     "chapter": "Ceremony",
     "colorTemperature": "warm|cool|neutral",
-    "cropHint": "center|left-third|right-third|top|bottom"
+    "cropHint": "center|left-third|right-third|top|bottom",
+    "mood": "joyful|tender|dramatic|serene|energetic|melancholy",
+    "lightQuality": "golden|soft|dramatic|harsh|backlit|overcast"
   }
 ]
 
-suggestedRole guide:
-- hero: outstanding composition/emotion, should be the largest image on its spread
-- detail: good supporting shot, works in a cluster or grid
-- filler: redundant/blurry/near-duplicate, use only if needed to fill spreads
+compositionScore 1–10 — be strict, most shots are 4–6:
+- 9–10: technically flawless AND emotionally arresting; rule of thirds or deliberate symmetry; subject sharp, background clean or beautifully bokeh'd; would look at home on a gallery wall
+- 7–8: strong shot with clear intent; good light, solid framing, genuine emotion or striking geometry
+- 5–6: competent but ordinary; decent exposure, nothing technically wrong, no wow factor
+- 3–4: soft focus, awkward crop, cluttered background, or flat light — use only to fill spreads
+- 1–2: blurry, badly exposed, near-duplicate of a better shot — treat as filler only
 
-chapter: natural narrative chapter label (e.g. "Getting Ready", "Ceremony", "Portraits", "Reception", "Details")
+suggestedRole:
+- hero: score ≥ 7 AND strong emotion/geometry; must carry a full-bleed or large hero frame
+- detail: score 4–6; good in grids or multi-photo spreads
+- filler: score ≤ 3 or near-duplicate; use only if spread count requires it
 
-colorTemperature: overall colour cast — warm (golden/amber tones), cool (blue/grey tones), neutral
-cropHint: where the primary subject sits — center, left-third, right-third, top, or bottom of the frame
+chapter: evocative narrative label, NOT "D1"/"Day 1" (e.g. "Getting Ready", "Ceremony", "Golden Hour", "The Dance Floor")
+
+colorTemperature: dominant cast — warm (golden/amber), cool (blue/grey/teal), neutral
+cropHint: where the primary subject sits in frame
+mood: emotional register of this specific photo
+lightQuality: character of the light — golden (warm sunset/candle), soft (overcast/window), dramatic (hard shadows/contrast), harsh (midday/flash), backlit (rim light/silhouette), overcast (flat even light)
 
 Output ONLY the JSON array, no other text.`;
 
@@ -126,6 +137,8 @@ Output ONLY the JSON array, no other text.`;
           chapter: raw?.chapter ?? "Photos",
           colorTemperature: (raw as { colorTemperature?: string })?.colorTemperature as PhotoAnalysis["colorTemperature"] ?? "neutral",
           cropHint: (raw as { cropHint?: string })?.cropHint as PhotoAnalysis["cropHint"] ?? "center",
+          mood: (raw as { mood?: string })?.mood as PhotoAnalysis["mood"],
+          lightQuality: (raw as { lightQuality?: string })?.lightQuality as PhotoAnalysis["lightQuality"],
         });
       } else {
         results.push(FALLBACK_ANALYSIS(photo.id));
