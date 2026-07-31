@@ -29,6 +29,14 @@ export interface AIProgress {
 // Maps AI-generated text onto the three templates that have genuine white-space text zones.
 // All other templates are photo-first — placing text on them causes overlap and clutter.
 // The optional `preset` parameter applies book-wide typography (font family, weight, color).
+function isDarkHex(hex: string): boolean {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 < 128;
+}
+
 function buildAITexts(
   design: AISpreadDesign,
   templateId: string,
@@ -40,8 +48,7 @@ function buildAITexts(
   const m = 15;
   const blocks: TextBlock[] = [];
 
-  // Background is always white — always use dark text colors
-  const bgDark = false;
+  const bgDark = design.bgColor ? isDarkHex(design.bgColor) : false;
 
   const make = (
     role: TextRole,
@@ -240,8 +247,14 @@ export async function runAIDesign(
       // Apply per-spread border style from AI design
       if (design.borderStyle) spread.borderDefault = design.borderStyle;
 
-      // Always white — user adjusts per-spread background manually after generation
-      spread.bg = { type: "solid", color: "#ffffff" };
+      // Use AI-chosen background colour; fall back to paper white
+      if (design.bgColor && design.bgColorB) {
+        spread.bg = { type: "gradient", color: design.bgColor, colorB: design.bgColorB };
+      } else if (design.bgColor) {
+        spread.bg = { type: "solid", color: design.bgColor };
+      } else {
+        spread.bg = { type: "solid", color: "#ffffff" };
+      }
 
       // Apply AI film grain to all photos in this spread
       if ((design.photoGrain ?? 0) > 0) {

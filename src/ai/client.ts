@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-export const AI_MODEL = "claude-opus-4-8";
+export const AI_MODEL = "claude-fable-5";
 
 const STORAGE_KEY = "pb_anthropic_key";
 

@@ -1,33 +1,37 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { nanoid } from "nanoid";
-import { db } from "../db/db";
-import { hasApiKey, saveApiKey, clearApiKey, getClient } from "../ai/client";
+import { db, type BookTemplate } from "../db/db";
+import { applyBookTemplateToProject } from "../db/bookTemplates";
+import { hasApiKey, saveApiKey, clearApiKey, getClient, AI_MODEL } from "../ai/client";
 import { runAIDesign, type AIProgress } from "../ai/runAIDesign";
 import { applyBookDesign, applyTemplateToSpread, setSpreadBorderDefault, updateSpread } from "../db/spreadOps";
-import { TEMPLATES, templateCtx, type LayoutTemplate } from "../layout/templates";
+import { toggleFavourite } from "../db/customTemplates";
+import { TEMPLATES, templateCtx, customTemplateToLayoutTemplate, type LayoutTemplate } from "../layout/templates";
 import { BOOK_DESIGNS, type BookDesignPreset } from "../layout/bookDesigns";
 import { OCCASION_LABELS, type Occasion, type LayoutStyle } from "../ai/types";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FILTER_LABELS, FILTER_ORDER } from "./filters";
-import { THEMES } from "../themes/themes";
 import { FONT_OPTIONS } from "./fonts";
 import type { BookSize, BorderStyle, Photo, PhotoFilter, Spread, SpreadBg, TextBlock, TextRole, ThemeId } from "../model/types";
 // ─── Shared ───────────────────────────────────────────────────────────────────
 
-// Popular photobook fonts — shown prominently in Text tab
-// label: display name  value: full CSS font-family stack (matches FONT_OPTIONS)
+// Curated luxury fonts — shown as "Popular" fallback when user has no favourites
 const POPULAR_FONTS: { label: string; value: string }[] = [
-  { label: "Playfair",    value: "'Playfair Display', Georgia, serif" },
-  { label: "Cormorant",   value: "'Cormorant Garamond', Georgia, serif" },
-  { label: "EB Garamond", value: "'EB Garamond', Georgia, serif" },
-  { label: "Lora",        value: "Lora, Georgia, serif" },
-  { label: "Fraunces",    value: "Fraunces, Georgia, serif" },
-  { label: "DM Serif",    value: "'DM Serif Display', Georgia, serif" },
-  { label: "Josefin",     value: "'Josefin Sans', Arial, sans-serif" },
-  { label: "Montserrat",  value: "Montserrat, Arial, sans-serif" },
-  { label: "Great Vibes", value: "'Great Vibes', cursive" },
-  { label: "Dancing",     value: "'Dancing Script', cursive" },
+  { label: "Playfair",      value: "'Playfair Display', Georgia, serif" },
+  { label: "Cormorant",     value: "'Cormorant Garamond', Georgia, serif" },
+  { label: "Cor. Upright",  value: "'Cormorant Upright', Georgia, serif" },
+  { label: "EB Garamond",   value: "'EB Garamond', Georgia, serif" },
+  { label: "Fraunces",      value: "Fraunces, Georgia, serif" },
+  { label: "Baskervville",  value: "Baskervville, Georgia, serif" },
+  { label: "DM Serif",      value: "'DM Serif Display', Georgia, serif" },
+  { label: "Tenor Sans",    value: "'Tenor Sans', Arial, sans-serif" },
+  { label: "Syne",          value: "Syne, Arial, sans-serif" },
+  { label: "Urbanist",      value: "Urbanist, Arial, sans-serif" },
+  { label: "Alex Brush",    value: "'Alex Brush', cursive" },
+  { label: "Montserrat",    value: "Montserrat, Arial, sans-serif" },
 ];
+
+const FAV_STORAGE_KEY = "pb_favourite_fonts";
 
 // Background color presets for BG tab
 const BG_PRESETS = [
@@ -39,53 +43,53 @@ const BG_PRESETS = [
 // ─── SVG Icons (modern, clean) ────────────────────────────────────────────────
 
 const IconAI = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
-    <path d="M8.5 2.5l1.4 3.5 3.5 1.5-3.5 1.5-1.4 3.5-1.4-3.5L3.6 7.5l3.5-1.5 1.4-3.5z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
-    <path d="M13 11.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" stroke="currentColor" strokeWidth="1" strokeLinejoin="round"/>
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
+    <path d="M8.5 2.5l1.4 3.5 3.5 1.5-3.5 1.5-1.4 3.5-1.4-3.5L3.6 7.5l3.5-1.5 1.4-3.5z" stroke="currentColor" strokeWidth="1" strokeLinejoin="round"/>
+    <path d="M13 11.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" stroke="currentColor" strokeWidth="0.8" strokeLinejoin="round"/>
   </svg>
 );
 
 const IconLayout = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
-    <rect x="1.5" y="1.5" width="6" height="14" rx="1.2" stroke="currentColor" strokeWidth="1.3"/>
-    <rect x="9.5" y="1.5" width="6" height="6.5" rx="1.2" stroke="currentColor" strokeWidth="1.3"/>
-    <rect x="9.5" y="9" width="6" height="6.5" rx="1.2" stroke="currentColor" strokeWidth="1.3"/>
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
+    <rect x="1.5" y="1.5" width="6" height="14" rx="1.2" stroke="currentColor" strokeWidth="1"/>
+    <rect x="9.5" y="1.5" width="6" height="6.5" rx="1.2" stroke="currentColor" strokeWidth="1"/>
+    <rect x="9.5" y="9" width="6" height="6.5" rx="1.2" stroke="currentColor" strokeWidth="1"/>
   </svg>
 );
 
 const IconBorder = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
-    <rect x="2" y="2" width="13" height="13" rx="2" stroke="currentColor" strokeWidth="1.4"/>
-    <rect x="4.5" y="4.5" width="8" height="8" rx="1" stroke="currentColor" strokeWidth="1" strokeDasharray="2.5 2"/>
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
+    <rect x="2" y="2" width="13" height="13" rx="2" stroke="currentColor" strokeWidth="1"/>
+    <rect x="4.5" y="4.5" width="8" height="8" rx="1" stroke="currentColor" strokeWidth="0.8" strokeDasharray="2.5 2"/>
   </svg>
 );
 
 const IconText = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
-    <path d="M2.5 4.5h12M8.5 4.5v9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
-    <path d="M5.5 13.5h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
+    <path d="M2.5 4.5h12M8.5 4.5v9" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
+    <path d="M5.5 13.5h6" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
   </svg>
 );
 
 const IconBg = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
-    <rect x="1.5" y="2.5" width="14" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.3"/>
-    <path d="M1.5 9l4-3.5 3 3 2.5-2 5 4.5" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" strokeLinecap="round"/>
-    <path d="M5 15h7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
-    <path d="M8.5 12.5v2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
+    <rect x="1.5" y="2.5" width="14" height="10" rx="1.5" stroke="currentColor" strokeWidth="1"/>
+    <path d="M1.5 9l4-3.5 3 3 2.5-2 5 4.5" stroke="currentColor" strokeWidth="0.9" strokeLinejoin="round" strokeLinecap="round"/>
+    <path d="M5 15h7" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
+    <path d="M8.5 12.5v2" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
   </svg>
 );
 
 
 const IconRotate = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
     <path d="M14 8.5A5.5 5.5 0 1 1 8.5 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
     <path d="M8.5 1l3 2-3 2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
   </svg>
 );
 
 const IconTheme = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
     <circle cx="8.5" cy="8.5" r="6.5" stroke="currentColor" strokeWidth="1.3"/>
     <circle cx="8.5" cy="8.5" r="2.5" stroke="currentColor" strokeWidth="1.3"/>
     <path d="M8.5 2v3M8.5 12v3M2 8.5h3M12 8.5h3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
@@ -93,7 +97,7 @@ const IconTheme = () => (
 );
 
 const IconFilter = () => (
-  <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
+  <svg width="23" height="23" viewBox="0 0 17 17" fill="none">
     <circle cx="5.5" cy="6.5" r="2.5" stroke="currentColor" strokeWidth="1.3"/>
     <circle cx="11.5" cy="10.5" r="2.5" stroke="currentColor" strokeWidth="1.3"/>
     <path d="M8 6.5h7M2 10.5h7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
@@ -222,8 +226,11 @@ function AITab({ projectId, size, themeId }: AITabProps) {
       : null;
     return (
       <div className="flex flex-col items-center gap-5 p-6 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-accent/40 bg-accent/10">
-          <IconAI />
+        <div className="relative flex h-14 w-14 items-center justify-center rounded-full border border-accent/40 bg-accent/10">
+          <span className="absolute inset-0 rounded-full bg-accent/20 animate-ping" style={{ animationDuration: "2s" }} />
+          <span className="icon-twinkle relative text-accent">
+            <IconAI />
+          </span>
         </div>
         {progress.phase === "analyzing" && (
           <>
@@ -381,7 +388,7 @@ function AITab({ projectId, size, themeId }: AITabProps) {
             type="range" min={1} max={40} step={1}
             value={resolvedSpreads}
             onChange={(e) => setSpreadCount(parseInt(e.target.value))}
-            className="flex-1 accent-[#c9a36a]"
+            className="flex-1 accent-[#a78bfa]"
           />
           <span className="w-6 text-center text-[12px] font-medium text-ink">{resolvedSpreads}</span>
           {spreadCount !== "auto" && (
@@ -404,7 +411,7 @@ function AITab({ projectId, size, themeId }: AITabProps) {
         type="button"
         disabled={photoCount === 0}
         onClick={() => void handleGenerate()}
-        className="w-full rounded-lg bg-accent px-3 py-2 text-[12px] font-medium text-accent-ink disabled:opacity-40"
+        className={`btn-shimmer w-full rounded-lg bg-accent bg-clip-padding px-3 py-2 text-[12px] font-medium text-accent-ink transition-transform duration-200 ease-[var(--ease-bounce)] enabled:hover:scale-[1.02] enabled:active:scale-95 disabled:opacity-40 ${photoCount === 0 ? "" : "shadow-[0_2px_10px_rgba(139,94,42,0.35)]"}`}
       >
         ✨ Generate photobook
       </button>
@@ -416,47 +423,53 @@ function AITab({ projectId, size, themeId }: AITabProps) {
 
 type LayoutPageMode = "page" | "double";
 
-function TemplateSVG({ template, size, mode }: { template: LayoutTemplate; size: BookSize; mode: LayoutPageMode }) {
+// Always renders the full spread so every template shows its complete layout.
+function TemplateSVG({ template, size }: { template: LayoutTemplate; size: BookSize }) {
   const ctx = templateCtx(size);
-  const allFrames = template.frames(ctx);
-  const allTexts = template.texts?.(ctx) ?? [];
-
-  // "page" mode → show only left-page frames (x + width ≤ pageW) scaled to portrait
-  // "double" mode → full spread landscape view
-  const isPage = mode === "page";
-  const W = isPage ? ctx.pageW : ctx.pageW * 2;
+  const W = ctx.pageW * 2;
   const H = ctx.pageH;
-
-  const frames = isPage
-    ? allFrames.filter((f) => f.x + f.width <= ctx.pageW + 2)
-    : allFrames;
-
-  const texts = isPage
-    ? allTexts.filter((t) => t.x + t.width / 2 < ctx.pageW)
-    : allTexts;
-
+  const frames = template.frames(ctx);
+  const texts = template.texts?.(ctx) ?? [];
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="100%" style={{ display: "block" }}>
       <rect width={W} height={H} fill="#ffffff" rx={2} />
-      {!isPage && (
-        <line x1={ctx.pageW} y1={0} x2={ctx.pageW} y2={H} stroke="rgba(0,0,0,0.06)" strokeWidth={1} />
-      )}
+      <line x1={ctx.pageW} y1={0} x2={ctx.pageW} y2={H} stroke="rgba(0,0,0,0.06)" strokeWidth={1} />
       {frames.map((f, i) => (
-        <rect key={i} x={f.x} y={f.y} width={f.width} height={f.height} fill="#c9c4bd" rx={2} />
+        <rect key={i} x={f.x} y={f.y} width={f.width} height={f.height} fill="#e4e4e4" rx={2} />
       ))}
       {texts.map((t, i) => (
         <g key={`tx${i}`}>
-          <rect x={t.x + t.width * 0.1} y={t.y + 1} width={t.width * 0.55} height={2.2} fill="#d8d4ce" rx={1} />
-          <rect x={t.x + t.width * 0.2} y={t.y + 5} width={t.width * 0.38} height={1.8} fill="#e0dbd5" rx={1} />
+          <rect x={t.x + t.width * 0.1} y={t.y + 1} width={t.width * 0.55} height={2.2} fill="#d0d0d0" rx={1} />
+          <rect x={t.x + t.width * 0.2} y={t.y + 5} width={t.width * 0.38} height={1.8} fill="#d8d8d8" rx={1} />
         </g>
       ))}
     </svg>
   );
 }
 
+const LAYOUT_CATEGORY_LABELS: Record<string, string> = {
+  all: "All", favourites: "Favourites", hero: "Hero", gallery: "Gallery", grid: "Grid",
+  collage: "Collage", panorama: "Panoramic", mixed: "Mixed", text: "Text+Photo",
+  custom: "My Templates",
+};
+const LAYOUT_CATEGORIES = ["all", "favourites", "custom", "hero", "gallery", "grid", "collage", "panorama", "mixed", "text"] as const;
+type LayoutCategory = typeof LAYOUT_CATEGORIES[number];
+
 function LayoutsTab({ activeSpreadId, size }: { activeSpreadId: string | null; size: BookSize }) {
   const [applying, setApplying] = useState<string | null>(null);
   const [mode, setMode] = useState<LayoutPageMode>("page");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<LayoutCategory>("all");
+
+  // All templates come from the DB once seeded; fall back to static list while loading/empty
+  // so the tab is never blank. useLiveQuery means library edits show up here instantly.
+  const customTemplates = useLiveQuery(() => db.customTemplates.toArray());
+  const allTemplates: LayoutTemplate[] =
+    customTemplates && customTemplates.length > 0
+      ? customTemplates.map(customTemplateToLayoutTemplate)
+      : TEMPLATES;
+
+  const favouriteIds = new Set((customTemplates ?? []).filter((t) => t.favourite).map((t) => t.id));
 
   const handleApply = async (templateId: string) => {
     if (!activeSpreadId || applying) return;
@@ -468,17 +481,22 @@ function LayoutsTab({ activeSpreadId, size }: { activeSpreadId: string | null; s
     }
   };
 
-  // Filter templates by mode: "page" shows single-page templates (no crossesGutter),
-  // "double" shows spread-spanning templates
   const ctx = templateCtx(size);
-  const visibleTemplates = TEMPLATES.filter((t) => {
+  // Page = no frame physically crosses the gutter; Double = at least one frame does.
+  // Both tabs show the full spread preview — previews are never clipped.
+  const modeTemplates = allTemplates.filter((t) => {
     const frames = t.frames(ctx);
-    const spansGutter = frames.some((f) => f.x < ctx.pageW && f.x + f.width > ctx.pageW + 2);
-    return mode === "double" ? spansGutter || t.crossesGutter : !spansGutter && !t.crossesGutter;
+    const crossesGutter = frames.some((f) => f.x < ctx.pageW && f.x + f.width > ctx.pageW + 2);
+    return mode === "double" ? crossesGutter : !crossesGutter;
   });
 
-  // If no page-mode templates found, show all
-  const templates = visibleTemplates.length > 0 ? visibleTemplates : TEMPLATES;
+  // Canva-style search + category browse on top of the page/double-page split
+  const templates = modeTemplates.filter((t) => {
+    if (category === "favourites") return favouriteIds.has(t.id);
+    const matchesCategory = category === "all" || t.category === category;
+    const matchesSearch = search.trim() === "" || t.name.toLowerCase().includes(search.trim().toLowerCase());
+    return matchesCategory && matchesSearch;
+  });
 
   const bySlots = new Map<number, LayoutTemplate[]>();
   for (const t of templates) {
@@ -491,16 +509,15 @@ function LayoutsTab({ activeSpreadId, size }: { activeSpreadId: string | null; s
   return (
     <div className="flex flex-col min-h-0">
       {/* Page / Double-page tabs */}
+      {/* Page / Double-page tabs */}
       <div className="flex shrink-0 border-b border-line px-3">
         {(["page", "double"] as LayoutPageMode[]).map((m) => (
           <button
             key={m}
             type="button"
             onClick={() => setMode(m)}
-            className={`mr-4 py-2.5 text-[11px] font-medium transition-colors border-b-2 -mb-px ${
-              mode === m
-                ? "border-accent text-ink"
-                : "border-transparent text-ink-faint hover:text-ink-dim"
+            className={`mr-4 border-b-2 -mb-px py-2.5 text-[11px] font-medium transition-colors ${
+              mode === m ? "border-accent text-ink" : "border-transparent text-ink-faint hover:text-ink-dim"
             }`}
           >
             {m === "page" ? "Page" : "Double-page"}
@@ -508,37 +525,111 @@ function LayoutsTab({ activeSpreadId, size }: { activeSpreadId: string | null; s
         ))}
       </div>
 
+      {/* Search + category chips */}
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line px-3 py-2">
+        <div className="relative">
+          <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-faint" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <circle cx="5" cy="5" r="3.5"/><path d="M8.5 8.5l2 2" strokeLinecap="round"/>
+          </svg>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search layouts…"
+            className="w-full rounded-lg border border-line bg-surface-0 py-1.5 pl-7 pr-3 text-[11px] text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[12px] text-ink-faint hover:text-ink"
+            >✕</button>
+          )}
+        </div>
+        <div className="flex gap-1 overflow-x-auto pb-0.5">
+          {LAYOUT_CATEGORIES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCategory(c)}
+              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] transition-all duration-150 ease-[var(--ease-bounce)] hover:scale-110 active:scale-95 ${
+                category === c
+                  ? "bg-accent/15 text-accent"
+                  : "text-ink-faint hover:text-ink-dim"
+              }`}
+            >
+              {LAYOUT_CATEGORY_LABELS[c]}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="flex flex-col gap-3 overflow-y-auto p-3">
         {!activeSpreadId && (
           <p className="text-center text-[11px] text-ink-faint py-4">Select a page to apply a layout.</p>
+        )}
+        {slotGroups.length === 0 && (
+          <p className="text-center text-[11px] text-ink-faint py-4">
+            {category === "favourites" ? "No favourites yet — star a layout to save it here." : `No layouts match "${search}".`}
+          </p>
         )}
         {slotGroups.map(([slots, tpls]) => (
           <div key={slots}>
             <p className="mb-2 text-[10px] font-medium text-ink-faint">
               {slots} {slots === 1 ? "Photo" : "Photos"}
             </p>
-            <div className="grid grid-cols-3 gap-2">
-              {tpls.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  title={t.name}
-                  disabled={!activeSpreadId || applying === t.id}
-                  onClick={() => void handleApply(t.id)}
-                  className={`group overflow-hidden rounded-lg border bg-white transition-colors ${
-                    activeSpreadId
-                      ? "border-line hover:border-accent/60 hover:shadow-sm cursor-pointer"
-                      : "border-line opacity-40 cursor-not-allowed"
-                  }`}
-                >
-                  <div
-                    className="w-full"
-                    style={{ aspectRatio: mode === "page" ? `${ctx.pageW} / ${ctx.pageH}` : "2 / 1" }}
-                  >
-                    <TemplateSVG template={t} size={size} mode={mode} />
+            <div className="flex flex-col gap-2">
+              {tpls.map((t) => {
+                const isFav = favouriteIds.has(t.id);
+                return (
+                  <div key={t.id} className="group relative">
+                    <button
+                      type="button"
+                      title={t.name}
+                      disabled={!activeSpreadId || applying === t.id}
+                      onClick={() => void handleApply(t.id)}
+                      className={`w-full overflow-hidden rounded-lg border bg-white transition-all duration-200 ease-[var(--ease-bounce)] ${
+                        activeSpreadId
+                          ? "border-line hover:-translate-y-0.5 hover:border-accent hover:shadow-md active:scale-[0.98] active:translate-y-0 cursor-pointer"
+                          : "border-line opacity-40 cursor-not-allowed"
+                      }`}
+                    >
+                      <div
+                        className="w-full"
+                        style={{ aspectRatio: `${ctx.pageW * 2} / ${ctx.pageH}` }}
+                      >
+                        <TemplateSVG template={t} size={size} />
+                      </div>
+                      <p className="truncate px-1.5 pb-1.5 pt-1 text-[10px] text-ink-faint group-hover:text-ink-dim">
+                        {t.name}
+                      </p>
+                    </button>
+                    {/* Star toggle — only shown when templates are from the DB */}
+                    {customTemplates && customTemplates.length > 0 && (
+                      <button
+                        type="button"
+                        title={isFav ? "Remove from favourites" : "Add to favourites"}
+                        onClick={(e) => { e.stopPropagation(); void toggleFavourite(t.id); }}
+                        className={`absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded transition-all duration-150 ${
+                          isFav
+                            ? "text-amber-400 opacity-100"
+                            : "text-ink-faint opacity-0 hover:text-amber-400 group-hover:opacity-100"
+                        }`}
+                      >
+                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                          <path
+                            d="M8 1L9.65 5.74L14.66 5.84L10.66 8.87L12.12 13.66L8 10.8L3.88 13.66L5.34 8.87L1.34 5.84L6.35 5.74Z"
+                            fill={isFav ? "currentColor" : "none"}
+                            stroke="currentColor"
+                            strokeWidth={isFav ? 0 : 1.2}
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </button>
+                    )}
                   </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))}
@@ -584,7 +675,7 @@ function BorderTab({ activeSpreadId, activeSpread }: { activeSpreadId: string | 
               : "border-line bg-surface-0 hover:bg-surface-1"
           } disabled:opacity-40 disabled:cursor-not-allowed`}
         >
-          <span className="relative flex h-8 w-12 shrink-0 items-center justify-center rounded border border-line/60 bg-[#dedad4]">
+          <span className="relative flex h-8 w-12 shrink-0 items-center justify-center rounded border border-line/60 bg-[#f0f0f0]">
             <span className={`absolute inset-[5px] rounded-sm bg-ink-faint/40 ${
               opt.value === "white"   ? "ring-[3px] ring-white" :
               opt.value === "keyline" ? "ring-[1px] ring-ink-faint/70" :
@@ -618,10 +709,23 @@ type TextEffectFields = Partial<Pick<TextBlock,
   "shadowColor" | "shadowBlur" | "shadowOffsetX" | "shadowOffsetY" |
   "stroke" | "strokeWidth" | "letterSpacing" | "uppercase" | "textOpacity" | "textDecoration">>;
 
+// Canva-style one-click effect chips — the free-text "AI Effect" box below covers
+// anything more specific than these.
+const EFFECT_PRESETS: { label: string; fields: TextEffectFields }[] = [
+  { label: "None",       fields: {} },
+  { label: "Lift",       fields: { shadowColor: "rgba(0,0,0,0.25)", shadowBlur: 18, shadowOffsetX: 0, shadowOffsetY: 10 } },
+  { label: "Gold Foil",  fields: { shadowColor: "rgba(212,175,55,0.9)", shadowBlur: 14, shadowOffsetX: 0, shadowOffsetY: 0, stroke: "rgba(180,140,30,0.35)", strokeWidth: 0.5 } },
+  { label: "Emboss",     fields: { shadowColor: "rgba(0,0,0,0.18)", shadowBlur: 2, shadowOffsetX: 1, shadowOffsetY: 1, stroke: "rgba(255,255,255,0.4)", strokeWidth: 0.6 } },
+  { label: "Editorial",  fields: { letterSpacing: 10, uppercase: true } },
+  { label: "Hairline",   fields: { stroke: "rgba(0,0,0,0.55)", strokeWidth: 0.5 } },
+  { label: "Mist",       fields: { shadowColor: "rgba(0,0,0,0.16)", shadowBlur: 30, shadowOffsetX: 0, shadowOffsetY: 8 } },
+  { label: "Noir",       fields: { shadowColor: "rgba(0,0,0,0.88)", shadowBlur: 0, shadowOffsetX: 3, shadowOffsetY: 3 } },
+];
+
 async function generateAITextEffect(description: string): Promise<TextEffectFields> {
   const client = getClient();
   const msg = await client.messages.create({
-    model: "claude-haiku-4-5-20251001",
+    model: AI_MODEL,
     max_tokens: 200,
     messages: [{
       role: "user",
@@ -653,11 +757,13 @@ Reply with ONLY a compact JSON object, nothing else. Examples:
 }
 
 function TextTab({
+  projectId,
   activeSpreadId,
   activeSpread,
   size,
   selectedTextId,
 }: {
+  projectId: string;
   activeSpreadId: string | null;
   activeSpread: Spread | null;
   size: BookSize;
@@ -670,6 +776,18 @@ function TextTab({
   const [fontSize, setFontSize] = useState(35);
   const [fontSearch, setFontSearch] = useState("");
   const [fontCategory, setFontCategory] = useState<FontCategory>("all");
+  const [favourites, setFavourites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(FAV_STORAGE_KEY) ?? "[]") as string[]; }
+    catch { return []; }
+  });
+
+  const toggleFavourite = (value: string) => {
+    setFavourites((prev) => {
+      const next = prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value];
+      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
 
   // Sync font/size from selected text block
   useEffect(() => {
@@ -751,6 +869,51 @@ function TextTab({
     }));
   };
 
+  const [roleFonts, setRoleFonts] = useState<Record<TextRole, string>>({
+    heading: "'Cormorant Garamond', Georgia, serif",
+    body: "'EB Garamond', Georgia, serif",
+    caption: "'EB Garamond', Georgia, serif",
+  });
+  const [roleSizes, setRoleSizes] = useState<Record<TextRole, number>>({
+    heading: 36,
+    body: 14,
+    caption: 10,
+  });
+
+  const applyRoleFontToBook = async (role: TextRole, fontValue: string) => {
+    setRoleFonts((prev) => ({ ...prev, [role]: fontValue }));
+    const spreads = await db.spreads.where("projectId").equals(projectId).toArray();
+    await Promise.all(
+      spreads
+        .filter((s) => s.texts.some((t) => t.role === role))
+        .map((s) =>
+          updateSpread(s.id, (spread) => ({
+            ...spread,
+            texts: spread.texts.map((t) =>
+              t.role === role ? { ...t, fontFamily: fontValue } : t
+            ),
+          }))
+        )
+    );
+  };
+
+  const applyRoleSizeToBook = async (role: TextRole, size: number) => {
+    setRoleSizes((prev) => ({ ...prev, [role]: size }));
+    const spreads = await db.spreads.where("projectId").equals(projectId).toArray();
+    await Promise.all(
+      spreads
+        .filter((s) => s.texts.some((t) => t.role === role))
+        .map((s) =>
+          updateSpread(s.id, (spread) => ({
+            ...spread,
+            texts: spread.texts.map((t) =>
+              t.role === role ? { ...t, fontSize: size } : t
+            ),
+          }))
+        )
+    );
+  };
+
   const [effectDesc, setEffectDesc] = useState("");
   const [effectLoading, setEffectLoading] = useState(false);
   const [effectError, setEffectError] = useState<string | null>(null);
@@ -766,6 +929,23 @@ function TextTab({
                 stroke: _st, strokeWidth: _sw, letterSpacing: _ls, uppercase: _uc,
                 textOpacity: _to, textDecoration: _td, ...rest } = t;
         return rest as TextBlock;
+      }),
+    }));
+  };
+
+  // Canva-style one-click effect chips — instant, no API call. The freeform
+  // AI effect box below still covers anything more specific.
+  const applyEffectPreset = async (fields: TextEffectFields) => {
+    if (!activeSpreadId || !selectedText) return;
+    const tid = selectedText.id;
+    await updateSpread(activeSpreadId, (s) => ({
+      ...s,
+      texts: s.texts.map((t) => {
+        if (t.id !== tid) return t;
+        const { shadowColor: _sc, shadowBlur: _sb, shadowOffsetX: _sx, shadowOffsetY: _sy,
+                stroke: _st, strokeWidth: _sw, letterSpacing: _ls, uppercase: _uc,
+                textOpacity: _to, textDecoration: _td, ...rest } = t;
+        return { ...rest, ...fields } as TextBlock;
       }),
     }));
   };
@@ -797,7 +977,7 @@ function TextTab({
   return (
     <div className="flex flex-col">
       {/* ── Controls (sticky top) ── */}
-      <div className="shrink-0 border-b border-line bg-surface-1 px-3 py-2.5">
+      <div className="shrink-0 border-b border-line bg-surface-0 px-3 py-2.5">
         {!activeSpreadId && (
           <p className="mb-2 text-center text-[10px] text-ink-faint">Select a page to add text</p>
         )}
@@ -844,34 +1024,80 @@ function TextTab({
           <input
             type="range" min={8} max={72} step={1} value={fontSize}
             onChange={(e) => void applyFontSize(Number(e.target.value))}
-            className="flex-1 accent-[#c9a36a]"
+            className="flex-1 accent-[#a78bfa]"
           />
           <span className="w-8 text-right text-[11px] tabular-nums text-ink-faint shrink-0">{fontSize}pt</span>
         </div>
       </div>
 
-      {/* ── Font browser ── */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-line px-3 py-2">
-        {/* Popular pills */}
-        <p className="text-[9px] font-semibold uppercase tracking-wider text-ink-faint">Popular</p>
-        <div className="flex flex-wrap gap-1">
-          {POPULAR_FONTS.map(({ label, value }) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => void applyFont(value)}
-              title={label}
-              className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
-                selectedFont === value
-                  ? "border-accent bg-accent/10 text-ink"
-                  : "border-line text-ink-faint hover:border-surface-3 hover:text-ink-dim"
-              }`}
-              style={{ fontFamily: value }}
-            >
-              {label}
-            </button>
+      {/* ── Typography — per-role font selectors, applied book-wide ── */}
+      <div className="shrink-0 border-b border-line px-3 py-2.5">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-[9px] font-semibold uppercase tracking-wider text-ink-faint">Typography</p>
+          <span className="text-[9px] text-ink-faint">Applies to whole book</span>
+        </div>
+        <div className="flex flex-col gap-2">
+          {(["heading", "body", "caption"] as const).map((role) => (
+            <div key={role} className="flex items-center gap-2">
+              <span className="w-12 shrink-0 text-[9px] font-semibold uppercase tracking-wider text-ink-faint capitalize">{role}</span>
+              <select
+                value={roleFonts[role]}
+                onChange={(e) => void applyRoleFontToBook(role, e.target.value)}
+                className="min-w-0 flex-1 rounded-md border border-line bg-surface-0 px-1.5 py-1 text-[11px] text-ink outline-none focus:border-accent/60"
+                style={{ fontFamily: roleFonts[role] }}
+              >
+                {FONT_OPTIONS.map((f) => (
+                  <option key={f.value} value={f.value}>{f.label}</option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min={6}
+                max={120}
+                value={roleSizes[role]}
+                onChange={(e) => void applyRoleSizeToBook(role, Math.max(6, Math.min(120, Number(e.target.value))))}
+                className="w-12 shrink-0 rounded-md border border-line bg-surface-0 px-1.5 py-1 text-center text-[11px] text-ink outline-none focus:border-accent/60"
+                title="Font size (pt)"
+              />
+            </div>
           ))}
         </div>
+      </div>
+
+      {/* ── Font browser ── */}
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line px-3 py-2">
+        {/* Favourites / Popular pills */}
+        {(() => {
+          const isFavSection = favourites.length > 0;
+          const pills = isFavSection
+            ? favourites.map((v) => ({ label: POPULAR_FONTS.find((p) => p.value === v)?.label ?? v.split(",")[0].replace(/['"]/g, "").trim(), value: v }))
+            : POPULAR_FONTS;
+          return (
+            <>
+              <p className="text-[9px] font-semibold uppercase tracking-wider text-ink-faint">
+                {isFavSection ? "Favourites" : "Popular"}
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {pills.map(({ label, value }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => void applyFont(value)}
+                    title={label}
+                    className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                      selectedFont === value
+                        ? "border-accent bg-accent/10 text-ink"
+                        : "border-line text-ink-faint hover:border-surface-3 hover:text-ink-dim"
+                    }`}
+                    style={{ fontFamily: value }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          );
+        })()}
 
         {/* Search */}
         <div className="relative">
@@ -901,7 +1127,7 @@ function TextTab({
               key={cat}
               type="button"
               onClick={() => setFontCategory(cat)}
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] transition-colors ${
+              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] transition-all duration-150 ease-[var(--ease-bounce)] hover:scale-110 active:scale-95 ${
                 fontCategory === cat
                   ? "bg-accent/15 text-accent"
                   : "text-ink-faint hover:text-ink-dim"
@@ -920,32 +1146,67 @@ function TextTab({
         ) : (
           filteredFonts.map((f) => {
             const isSelected = selectedFont === f.value;
+            const isFav = favourites.includes(f.value);
             return (
-              <button
+              <div
                 key={f.value}
-                type="button"
-                onClick={() => void applyFont(f.value)}
-                className={`flex w-full items-center border-b border-line/40 px-3 py-2.5 text-left transition-colors ${
-                  isSelected
-                    ? "bg-accent/10 pl-3 border-l-2 border-l-accent"
-                    : "hover:bg-surface-2"
+                className={`group flex items-center border-b border-line/40 transition-colors ${
+                  isSelected ? "bg-accent/10 border-l-2 border-l-accent" : "hover:bg-surface-2"
                 }`}
               >
-                <span
-                  className="flex-1 truncate text-[16px] leading-tight text-ink"
-                  style={{ fontFamily: f.value }}
+                <button
+                  type="button"
+                  onClick={() => void applyFont(f.value)}
+                  className="flex flex-1 items-center px-3 py-2.5 text-left"
                 >
-                  {f.label}
-                </span>
-                {isSelected && <span className="ml-2 shrink-0 text-[10px] text-accent">✓</span>}
-              </button>
+                  <span
+                    className="flex-1 truncate text-[16px] leading-tight text-ink"
+                    style={{ fontFamily: f.value }}
+                  >
+                    {f.label}
+                  </span>
+                  {isSelected && <span className="ml-2 shrink-0 text-[10px] text-accent">✓</span>}
+                </button>
+                <button
+                  type="button"
+                  title={isFav ? "Remove from favourites" : "Add to favourites"}
+                  onClick={() => toggleFavourite(f.value)}
+                  className={`mr-2 shrink-0 transition-all duration-150 ${
+                    isFav
+                      ? "text-amber-400 opacity-100"
+                      : "text-ink-faint opacity-0 hover:text-amber-400 group-hover:opacity-100"
+                  }`}
+                >
+                  <svg width="13" height="13" viewBox="0 0 14 14" fill={isFav ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+                    <polygon points="7,1 8.9,5.1 13.4,5.5 10.1,8.4 11.1,12.8 7,10.4 2.9,12.8 3.9,8.4 0.6,5.5 5.1,5.1" />
+                  </svg>
+                </button>
+              </div>
             );
           })
         )}
       </div>
 
+      {/* ── Quick Effects — Canva-style one-click presets, no API call ── */}
+      <div className="shrink-0 border-t border-line px-3 py-2.5">
+        <p className="mb-1.5 text-[9px] font-semibold uppercase tracking-wider text-ink-faint">Quick Effects</p>
+        <div className="flex flex-wrap gap-1.5">
+          {EFFECT_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              disabled={!selectedText}
+              onClick={() => void applyEffectPreset(preset.fields)}
+              className="rounded-full border border-line px-2.5 py-1 text-[10px] text-ink-dim transition-all duration-150 ease-[var(--ease-bounce)] enabled:hover:scale-110 enabled:hover:border-accent/60 enabled:hover:bg-surface-2 enabled:active:scale-95 disabled:opacity-40"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* ── AI Text Effects ── */}
-      <div className="sticky bottom-0 border-t border-line bg-surface-1 px-3 py-3">
+      <div className="sticky bottom-0 border-t border-line bg-surface-0 px-3 py-3">
         <div className="mb-2 flex items-center justify-between">
           <p className="text-[9px] font-semibold uppercase tracking-wider text-ink-faint">AI Effect</p>
           {selectedText && (
@@ -1249,7 +1510,7 @@ function BGTab({
                             ...s, bg: s.bg ? { ...s.bg, opacity: Number(e.target.value) / 100 } : s.bg,
                           }));
                         }}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                     {/* Size */}
@@ -1277,7 +1538,7 @@ function BGTab({
                             } : s.bg,
                           }));
                         }}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                     {/* Vertical */}
@@ -1300,7 +1561,7 @@ function BGTab({
                             } : s.bg,
                           }));
                         }}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                     {/* Horizontal */}
@@ -1323,7 +1584,7 @@ function BGTab({
                             } : s.bg,
                           }));
                         }}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                   </div>
@@ -1374,7 +1635,7 @@ function BGTab({
                       <input type="range" min={10} max={100} step={1}
                         value={Math.round((layer.opacity ?? 0.85) * 100)}
                         onChange={(e) => void updateLayerOpacity(layer.id, Number(e.target.value) / 100)}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                     {/* Size */}
@@ -1404,7 +1665,7 @@ function BGTab({
                             ),
                           }));
                         }}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                     {/* Vertical */}
@@ -1429,7 +1690,7 @@ function BGTab({
                             ),
                           }));
                         }}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                     {/* Horizontal */}
@@ -1454,7 +1715,7 @@ function BGTab({
                             ),
                           }));
                         }}
-                        className="w-full cursor-pointer accent-[#c9a36a]" style={{ height: 4 }}
+                        className="w-full cursor-pointer accent-[#a78bfa]" style={{ height: 4 }}
                       />
                     </div>
                   </div>
@@ -1589,7 +1850,7 @@ function RotateTab({
         step={1}
         value={rotation}
         onChange={(e) => setRotation(Number(e.target.value))}
-        className="w-full accent-[#c9a36a]"
+        className="w-full accent-[#a78bfa]"
       />
 
       {/* Quick rotate buttons */}
@@ -1638,7 +1899,7 @@ function RotateTab({
   );
 }
 
-// ─── Theme tab ────────────────────────────────────────────────────────────────
+// ─── Template tab ─────────────────────────────────────────────────────────────
 
 const DESIGN_CATEGORY_LABELS: Record<BookDesignPreset["category"], string> = {
   editorial: "Editorial", classic: "Classic", modern: "Modern",
@@ -1647,72 +1908,40 @@ const DESIGN_CATEGORY_LABELS: Record<BookDesignPreset["category"], string> = {
   portfolio: "Portfolio", seasonal: "Seasonal", pet: "Pet",
 };
 
-function ThemeTab({ projectId, currentThemeId, size }: { projectId: string; currentThemeId: ThemeId; size: BookSize }) {
-  const [applying, setApplying] = useState(false);
-  const [designApplying, setDesignApplying] = useState<string | null>(null);
-  const [designDone, setDesignDone] = useState<string | null>(null);
+function TemplateTab({ projectId, size }: { projectId: string; size: BookSize }) {
+  const [applying, setApplying] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
-  const apply = async (themeId: ThemeId) => {
-    if (themeId === currentThemeId || applying) return;
-    setApplying(true);
-    await db.projects.update(projectId, { themeId, updatedAt: Date.now() });
-    setApplying(false);
-  };
+  const bookTemplates = useLiveQuery(() => db.bookTemplates.toArray());
 
   const applyDesign = async (design: BookDesignPreset) => {
-    if (designApplying) return;
-    setDesignApplying(design.id);
-    setDesignDone(null);
+    if (applying) return;
+    setApplying(design.id);
+    setDone(null);
     try {
       await applyBookDesign(projectId, design.id, size);
-      setDesignDone(design.id);
+      setDone(design.id);
     } finally {
-      setDesignApplying(null);
+      setApplying(null);
+    }
+  };
+
+  const applyTemplate = async (template: BookTemplate) => {
+    if (applying) return;
+    setApplying(template.id);
+    setDone(null);
+    try {
+      await applyBookTemplateToProject(template.id, projectId);
+      setDone(template.id);
+    } finally {
+      setApplying(null);
     }
   };
 
   return (
     <div className="flex flex-col">
-      {/* ── Color themes ── */}
-      <div className="border-b border-line py-1">
-        {THEMES.map((theme) => {
-          const isActive = theme.id === currentThemeId;
-          return (
-            <button
-              key={theme.id}
-              type="button"
-              disabled={applying}
-              onClick={() => void apply(theme.id)}
-              className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 ${
-                isActive ? "bg-surface-2" : ""
-              }`}
-            >
-              <span
-                className="relative h-8 w-12 shrink-0 overflow-hidden rounded border border-line/60"
-                style={{ background: theme.background }}
-              >
-                <span className="absolute" style={{ left: "8%", top: "12%", width: "38%", height: "76%",
-                  background: theme.swatchAccent + "22", border: `0.5px solid ${theme.swatchAccent}33` }} />
-                <span className="absolute" style={{ left: "52%", top: "12%", width: "40%", height: "35%",
-                  background: theme.swatchAccent + "22", border: `0.5px solid ${theme.swatchAccent}33` }} />
-                <span className="absolute" style={{ left: "52%", top: "53%", width: "40%", height: "35%",
-                  background: theme.swatchAccent + "22", border: `0.5px solid ${theme.swatchAccent}33` }} />
-                <span className="absolute inset-y-0" style={{ left: "50%", width: "0.5px", background: theme.swatchAccent + "20" }} />
-              </span>
-              <span className="flex flex-col gap-0.5">
-                <span className={`text-[11px] font-medium ${isActive ? "text-accent" : "text-ink"}`}>
-                  {theme.label}
-                </span>
-                <span className="text-[9px] text-ink-faint leading-tight">{theme.description}</span>
-              </span>
-              {isActive && <span className="ml-auto shrink-0 text-[10px] text-accent">✓</span>}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ── Book design presets ── */}
-      <div className="flex flex-col gap-0 py-2">
+      {/* ── Built-in Book Designs ── */}
+      <div className="border-b border-line py-2">
         <div className="px-3 pb-2 pt-1">
           <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-faint">Book Designs</p>
           <p className="mt-0.5 text-[9px] text-ink-faint">Apply a layout sequence to your entire photobook</p>
@@ -1721,9 +1950,9 @@ function ThemeTab({ projectId, currentThemeId, size }: { projectId: string; curr
           <button
             key={design.id}
             type="button"
-            disabled={!!designApplying}
+            disabled={!!applying}
             onClick={() => void applyDesign(design)}
-            className="flex items-start gap-2 border-t border-line/40 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:opacity-50"
+            className="flex w-full items-start gap-2 border-t border-line/40 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:opacity-50"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex items-center gap-1.5">
@@ -1735,15 +1964,61 @@ function ThemeTab({ projectId, currentThemeId, size }: { projectId: string; curr
               <span className="text-[9px] leading-tight text-ink-faint">{design.description}</span>
             </div>
             <span className="ml-auto shrink-0 text-[10px]">
-              {designApplying === design.id ? (
-                <span className="text-accent">…</span>
-              ) : designDone === design.id ? (
-                <span className="text-green-400">✓</span>
-              ) : null}
+              {applying === design.id ? <span className="text-accent">…</span> : done === design.id ? <span className="text-green-400">✓</span> : null}
             </span>
           </button>
         ))}
-        <p className="px-3 pt-1.5 text-[9px] text-ink-faint">⚠ Replaces all page layouts — photos are kept</p>
+        <p className="px-3 pt-1.5 pb-1 text-[9px] text-ink-faint">⚠ Replaces all page layouts — photos are kept</p>
+      </div>
+
+      {/* ── My Book Templates (from Book Templates library) ── */}
+      <div className="flex flex-col gap-2 p-3">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-faint">My Templates</p>
+        {bookTemplates === undefined ? (
+          <p className="text-[11px] text-ink-faint">Loading…</p>
+        ) : bookTemplates.length === 0 ? (
+          <p className="text-[11px] text-ink-faint">
+            No book templates yet — create one in the Book Templates library.
+          </p>
+        ) : (
+          bookTemplates.map((t) => {
+            const firstSpread = t.spreads[0];
+            const totalSlots = t.spreads.reduce((s, sp) => s + sp.frames.length, 0);
+            return (
+              <button
+                key={t.id}
+                type="button"
+                disabled={!!applying}
+                onClick={() => void applyTemplate(t)}
+                className="flex w-full items-center gap-2.5 rounded-lg border border-line bg-surface-0 p-2 text-left transition-all hover:border-accent/40 hover:bg-surface-2 disabled:opacity-50"
+              >
+                <div className="h-10 w-16 shrink-0 overflow-hidden rounded border border-line bg-white">
+                  {firstSpread ? (
+                    <svg viewBox="0 0 200 100" width="100%" height="100%">
+                      <rect width={200} height={100} fill="#fff" />
+                      <line x1={100} y1={0} x2={100} y2={100} stroke="rgba(0,0,0,0.06)" strokeWidth={0.5} />
+                      {firstSpread.frames.map((f, i) => (
+                        <rect key={i} x={f.x * 200} y={f.y * 100} width={f.width * 200} height={f.height * 100} fill="#e4e4e4" rx={1} />
+                      ))}
+                    </svg>
+                  ) : (
+                    <div className="h-full w-full bg-surface-2" />
+                  )}
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-[11px] font-medium text-ink">{t.name}</span>
+                  <span className="text-[9px] text-ink-faint">
+                    {t.spreads.length} spreads · {totalSlots} photos · {t.category}
+                  </span>
+                </div>
+                <span className="ml-auto shrink-0 text-[10px]">
+                  {applying === t.id ? <span className="text-accent">…</span> : done === t.id ? <span className="text-green-400">✓</span> : null}
+                </span>
+              </button>
+            );
+          })
+        )}
+        <p className="text-[9px] text-ink-faint">⚠ Applies template — replaces layouts, theme, and pages. Photos are kept.</p>
       </div>
     </div>
   );
@@ -1797,17 +2072,17 @@ function FilterTab({ activeSpreadId, activeSpread }: { activeSpreadId: string | 
 
 // ─── Main panel ───────────────────────────────────────────────────────────────
 
-type Tab = "ai" | "layout" | "border" | "text" | "bg" | "rotate" | "theme" | "filter";
+type Tab = "ai" | "layout" | "border" | "text" | "bg" | "rotate" | "template" | "filter";
 
 const TAB_CONFIG: { id: Tab; Icon: () => React.JSX.Element; label: string; short: string }[] = [
-  { id: "ai",      Icon: IconAI,      label: "AI Design",  short: "AI"     },
-  { id: "layout",  Icon: IconLayout,  label: "Layouts",    short: "Layout" },
-  { id: "border",  Icon: IconBorder,  label: "Border",     short: "Border" },
-  { id: "text",    Icon: IconText,    label: "Text",       short: "Text"   },
-  { id: "bg",      Icon: IconBg,      label: "Background", short: "BG"     },
-  { id: "rotate",  Icon: IconRotate,  label: "Rotate",     short: "Rotate" },
-  { id: "theme",   Icon: IconTheme,   label: "Theme",      short: "Theme"  },
-  { id: "filter",  Icon: IconFilter,  label: "Filter",     short: "Filter" },
+  { id: "ai",       Icon: IconAI,      label: "AI Design",  short: "AI"       },
+  { id: "layout",   Icon: IconLayout,  label: "Layouts",    short: "Layout"   },
+  { id: "border",   Icon: IconBorder,  label: "Border",     short: "Border"   },
+  { id: "text",     Icon: IconText,    label: "Text",       short: "Text"     },
+  { id: "bg",       Icon: IconBg,      label: "Background", short: "BG"       },
+  { id: "rotate",   Icon: IconRotate,  label: "Rotate",     short: "Rotate"   },
+  { id: "template", Icon: IconTheme,   label: "Template",   short: "Template" },
+  { id: "filter",   Icon: IconFilter,  label: "Filter",     short: "Filter"   },
 ];
 
 interface LeftPanelProps {
@@ -1819,39 +2094,32 @@ interface LeftPanelProps {
   size: BookSize;
   selectedFrameId: string | null;
   selectedTextId: string | null;
+  /** Height in px of the bottom photo library panel, so the floating drawer
+      stops above it instead of covering it. */
+  bottomInsetPx?: number;
 }
 
 export function LeftPanel({
   projectId, themeId, photos,
-  activeSpreadId, activeSpread, size, selectedFrameId, selectedTextId,
+  activeSpreadId, activeSpread, size, selectedFrameId, selectedTextId, bottomInsetPx = 0,
 }: LeftPanelProps) {
   const [tab, setTab] = useState<Tab | null>(null);
-  const drawerRef = useRef<HTMLDivElement>(null);
-  const stripRef = useRef<HTMLDivElement>(null);
 
+  // Toggling the same icon still closes the drawer; clicking elsewhere in the
+  // app (canvas, other panels) no longer does — the drawer stays open until
+  // the icon is clicked again or the drawer's own close button is used.
   const toggleTab = (id: Tab) => setTab((prev) => (prev === id ? null : id));
-
-  useEffect(() => {
-    if (!tab) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (
-        stripRef.current?.contains(e.target as Node) ||
-        drawerRef.current?.contains(e.target as Node)
-      ) return;
-      setTab(null);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [tab]);
 
   const drawerTitle = TAB_CONFIG.find((c) => c.id === tab)?.label ?? "";
 
   return (
-    <aside className="relative z-20 w-12 shrink-0 border-r border-line bg-surface-1">
-      {/* Vertical icon strip — fills the full aside height */}
+    <aside className="relative z-20 flex h-full w-[68px] shrink-0 border-r border-line bg-surface-0">
+      {/* Vertical icon strip — fixed width, always visible regardless of drawer state.
+          The aside itself never resizes, so the canvas (a flex sibling) keeps the exact
+          same container size and never re-centers or rescales the page, whether the
+          drawer is open or closed. The drawer below floats over the canvas instead. */}
       <div
-        ref={stripRef}
-        className="flex h-full w-12 flex-col items-center overflow-y-auto py-1"
+        className="flex h-full w-[68px] shrink-0 flex-col items-center gap-1 overflow-y-auto py-3"
       >
         {TAB_CONFIG.map(({ id, Icon, label, short }) => (
           <button
@@ -1859,27 +2127,40 @@ export function LeftPanel({
             type="button"
             title={label}
             onClick={() => toggleTab(id)}
-            className={`relative flex w-full flex-col items-center gap-0.5 px-1 py-2 transition-colors ${
-              tab === id ? "text-accent" : "text-ink-faint hover:text-ink-dim"
-            }`}
+            className="group flex w-full flex-col items-center gap-1.5 px-1.5 py-1.5"
           >
-            {tab === id && (
-              <span className="absolute left-0 inset-y-1 w-0.5 rounded-r bg-accent" />
-            )}
-            <Icon />
-            <span className={`text-[8px] leading-none font-medium ${tab === id ? "text-accent" : "text-ink-faint"}`}>
+            <span className={`flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 ease-[var(--ease-bounce)] group-hover:scale-110 group-active:scale-90 ${
+              tab === id
+                ? "bg-accent text-white shadow-[0_4px_10px_rgba(109,74,235,0.35)] scale-105"
+                : "text-ink-dim group-hover:bg-surface-2"
+            } ${id === "ai" ? "icon-twinkle" : ""}`}>
+              <Icon />
+            </span>
+            <span className={`text-[9.5px] leading-none font-medium ${tab === id ? "text-accent" : "text-ink-faint"}`}>
               {short}
             </span>
           </button>
         ))}
       </div>
 
-      {/* Side drawer — floats over the canvas, never shifts layout */}
+      {/* Side drawer — floats over the canvas as an overlay (not in normal flow),
+          so the canvas container's size/position never changes and the page
+          never moves or rescales, whether the drawer is open or closed. Stays
+          open until the icon is clicked again or the close button is used.
+          Pinned with `fixed` + explicit viewport offsets (top-[52px] matches
+          TopBar's own h-[52px], left-[68px] matches the icon strip's own
+          width) rather than `absolute` relative to the aside — that made its
+          position depend on the aside's own positioning context, which is
+          fragile across view changes (Edit/Overview/Preview all mount this
+          same LeftPanel). Fixed positioning anchors it to the viewport
+          directly, so it can never end up misplaced or behind the top bar.
+          `bottom` tracks the resizable photo library panel's live height so
+          the drawer stops above it instead of covering it. */}
       {tab && (
         <div
-          ref={drawerRef}
-          className="absolute bottom-0 left-full top-0 z-30 overflow-hidden border-r border-line bg-surface-1 shadow-[2px_0_12px_rgba(0,0,0,0.10)]"
-          style={{ display: "flex", flexDirection: "column", width: 240 }}
+          key={tab}
+          className="fixed left-[68px] top-[52px] z-30 flex w-60 flex-col border-r border-line bg-surface-0 shadow-[2px_0_12px_rgba(0,0,0,0.10)]"
+          style={{ bottom: bottomInsetPx }}
         >
           {/* Drawer header */}
           <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
@@ -1887,7 +2168,8 @@ export function LeftPanel({
             <button
               type="button"
               onClick={() => setTab(null)}
-              className="text-[14px] text-ink-faint transition-colors hover:text-ink"
+              title="Close panel"
+              className="grid h-6 w-6 place-items-center rounded-md text-[14px] text-ink-faint transition-all duration-150 ease-[var(--ease-bounce)] hover:scale-110 hover:bg-surface-2 hover:text-ink active:scale-90"
             >
               ✕
             </button>
@@ -1898,12 +2180,12 @@ export function LeftPanel({
             {tab === "ai" && <AITab projectId={projectId} size={size} themeId={themeId} />}
             {tab === "layout" && <LayoutsTab activeSpreadId={activeSpreadId} size={size} />}
             {tab === "border" && <BorderTab activeSpreadId={activeSpreadId} activeSpread={activeSpread} />}
-            {tab === "text" && <TextTab activeSpreadId={activeSpreadId} activeSpread={activeSpread} size={size} selectedTextId={selectedTextId} />}
+            {tab === "text" && <TextTab projectId={projectId} activeSpreadId={activeSpreadId} activeSpread={activeSpread} size={size} selectedTextId={selectedTextId} />}
             {tab === "bg" && <BGTab activeSpreadId={activeSpreadId} activeSpread={activeSpread} photos={photos} size={size} />}
             {tab === "rotate" && (
               <RotateTab activeSpreadId={activeSpreadId} activeSpread={activeSpread} selectedFrameId={selectedFrameId} />
             )}
-            {tab === "theme" && <ThemeTab projectId={projectId} currentThemeId={themeId} size={size} />}
+            {tab === "template" && <TemplateTab projectId={projectId} size={size} />}
             {tab === "filter" && <FilterTab activeSpreadId={activeSpreadId} activeSpread={activeSpread} />}
           </div>
         </div>

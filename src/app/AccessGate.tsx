@@ -20,24 +20,21 @@ export function AccessGate() {
 
 function LockedScreen() {
   return (
-    <div className="flex h-full items-center justify-center" style={{ background: "#f5f4f0" }}>
+    <div className="flex h-full items-center justify-center bg-surface-1">
       <div className="text-center max-w-sm px-6">
-        <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full" style={{ background: "rgba(139,94,42,0.10)" }}>
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-            <rect x="3" y="11" width="18" height="11" rx="2" stroke="#8b5e2a" strokeWidth="1.8"/>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4" stroke="#8b5e2a" strokeWidth="1.8" strokeLinecap="round"/>
+        <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-surface-3">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="11" width="18" height="11" rx="2" stroke="currentColor" strokeWidth="1.2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/>
           </svg>
         </div>
-        <h1
-          className="text-[22px] font-semibold mb-3"
-          style={{ fontFamily: "'Playfair Display', Georgia, serif", color: "#1c1917" }}
-        >
+        <h1 className="text-[22px] font-semibold mb-3 text-ink" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
           Private Studio
         </h1>
-        <p className="text-[14px] leading-relaxed" style={{ color: "#706c63" }}>
+        <p className="text-[14px] leading-relaxed text-ink-dim">
           This is a private photobook studio. You need your personal link to access your workspace.
         </p>
-        <p className="mt-4 text-[12px]" style={{ color: "#a09c93" }}>
+        <p className="mt-4 text-[12px] text-ink-faint">
           Contact Daniel.F.Studio to receive your private link.
         </p>
       </div>
@@ -47,7 +44,7 @@ function LockedScreen() {
 
 // ── Admin panel ───────────────────────────────────────────────────────────────
 
-const VERCEL_ORIGIN = "https://photobook-studio.vercel.app";
+const VERCEL_ORIGIN = (import.meta.env.VITE_APP_ORIGIN as string | undefined) ?? "https://photobook-studio.vercel.app";
 
 function AdminPanel() {
   const [users, setUsers] = useState<ManagedUser[]>(getManagedUsers);
@@ -90,7 +87,7 @@ function AdminPanel() {
         <div className="mb-8 flex items-start gap-4">
           <span
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[11px] font-bold text-white"
-            style={{ background: "#8b5e2a" }}
+            style={{ background: "#6d4aeb" }}
           >
             DF
           </span>
@@ -111,23 +108,23 @@ function AdminPanel() {
         {!isOnVercel && (
           <div
             className="rounded-2xl border p-4 mb-4 flex items-center justify-between gap-4"
-            style={{ background: "#fdf8f0", borderColor: "#e8d9bc" }}
+            style={{ background: "#f0ebff", borderColor: "#ddd0fa" }}
           >
             <div>
-              <p className="text-[12px] font-semibold" style={{ color: "#8b5e2a" }}>Link destination</p>
+              <p className="text-[12px] font-semibold" style={{ color: "#6d4aeb" }}>Link destination</p>
               <p className="text-[11px] mt-0.5" style={{ color: "#a09c93" }}>
                 {useVercel
                   ? "Links point to the live Vercel site — share these with friends"
                   : "Links point to localhost — for local testing only"}
               </p>
             </div>
-            <div className="flex rounded-lg overflow-hidden border shrink-0" style={{ borderColor: "#e8d9bc" }}>
+            <div className="flex rounded-lg overflow-hidden border shrink-0" style={{ borderColor: "#ddd0fa" }}>
               <button
                 type="button"
                 onClick={() => setUseVercel(true)}
                 className="px-3 py-1.5 text-[11px] font-medium transition-colors"
                 style={useVercel
-                  ? { background: "#8b5e2a", color: "#fff" }
+                  ? { background: "#6d4aeb", color: "#fff" }
                   : { background: "#fff", color: "#a09c93" }}
               >
                 Live (Vercel)
@@ -137,7 +134,7 @@ function AdminPanel() {
                 onClick={() => setUseVercel(false)}
                 className="px-3 py-1.5 text-[11px] font-medium transition-colors"
                 style={!useVercel
-                  ? { background: "#8b5e2a", color: "#fff" }
+                  ? { background: "#6d4aeb", color: "#fff" }
                   : { background: "#fff", color: "#a09c93" }}
               >
                 Local
@@ -168,9 +165,9 @@ function AdminPanel() {
               type="button"
               onClick={handleGenerate}
               className="rounded-lg px-4 py-2 text-[13px] font-medium text-white transition-colors"
-              style={{ background: "#8b5e2a" }}
+              style={{ background: "#6d4aeb" }}
               onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#7a5226"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#8b5e2a"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#6d4aeb"; }}
             >
               Generate link
             </button>
@@ -200,7 +197,7 @@ function AdminPanel() {
                   {/* Avatar */}
                   <div
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-                    style={{ background: "#f5f4f0", color: "#8b5e2a" }}
+                    style={{ background: "#f5f4f0", color: "#6d4aeb" }}
                   >
                     {user.label.charAt(0).toUpperCase()}
                   </div>
@@ -260,9 +257,9 @@ function AdminPanel() {
         {/* Info box */}
         <div
           className="mt-8 rounded-xl border px-4 py-3.5 space-y-1.5"
-          style={{ background: "#fdf8f0", borderColor: "#e8d9bc" }}
+          style={{ background: "#f0ebff", borderColor: "#ddd0fa" }}
         >
-          <p className="text-[12px] font-semibold" style={{ color: "#8b5e2a" }}>How it works</p>
+          <p className="text-[12px] font-semibold" style={{ color: "#6d4aeb" }}>How it works</p>
           <p className="text-[12px]" style={{ color: "#706c63" }}>
             • Each link gives access to a <strong>completely private workspace</strong> — users never see each other's photobooks.
           </p>

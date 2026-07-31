@@ -123,6 +123,19 @@ function buildDesignTool() {
                 description:
                   "'none' = photos fill edge to edge (cinematic). 'white' = elegant white mat frame. 'keyline' = subtle gray outline (editorial).",
               },
+              bgColor: {
+                type: "string" as const,
+                description:
+                  "Optional CSS hex color for this spread's background (e.g. '#1a1a2e', '#f5ede3'). " +
+                  "Use dark backgrounds for dramatic mood='dramatic' spreads; warm cream for tender/golden spreads. " +
+                  "Leave unset to keep the default paper/theme white.",
+              },
+              bgColorB: {
+                type: "string" as const,
+                description:
+                  "Optional CSS hex gradient end color. When set alongside bgColor, the background becomes a top-to-bottom gradient. " +
+                  "Use sparingly — best on cover and chapter-opener spreads.",
+              },
               photoGrain: {
                 type: "number" as const,
                 description:

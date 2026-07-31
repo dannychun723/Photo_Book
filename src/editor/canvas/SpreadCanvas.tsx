@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 import { nanoid } from "nanoid";
-import type { BookSize, Frame, FrameCrop, Project, ShapeBlock, Spread, SpreadBgLayer, TextBlock } from "../../model/types";
+import type { BookSize, Frame, FrameCrop, Project, ShapeBlock, Spread, SpreadBgLayer, StickerBlock, TextBlock } from "../../model/types";
 import { db } from "../../db/db";
 import { FrameNode } from "./FrameNode";
 import { ContextToolbar } from "./ContextToolbar";
@@ -28,9 +28,19 @@ const SPINE_COLOR = "#c4962a";
 
 const STAGE_MARGIN = 24;
 
+// Matches the LeftPanel drawer's own width (w-60, see LeftPanel.tsx) — kept
+// as a permanently reserved margin on the left of the canvas, whether or not
+// a drawer tab is actually open. The drawer is a floating overlay with no
+// layout effect on this container, so if the page filled the full width
+// while closed, opening the drawer would either overlap it or force a
+// resize/reflow. Reserving the space unconditionally means the page never
+// needs to move or resize when the drawer opens or closes — the tradeoff is
+// this margin sits empty whenever no drawer is open.
+const DRAWER_RESERVED_PX = 240;
+
 interface SpreadCanvasProps {
   spread: Spread;
-  project: Project;
+  project?: Project; // optional — only used for gutter warning; omit in readOnly mode
   size: BookSize;
   mode: "layout" | "free";
   onModeChange: (mode: "layout" | "free") => void;
@@ -48,6 +58,8 @@ interface SpreadCanvasProps {
   onNextPage?: () => void;
   onDuplicatePage?: () => void;
   showGuides?: boolean;
+  /** View-only mode: same Konva render as Edit, no interaction chrome or drawer offset. */
+  readOnly?: boolean;
 }
 
 interface CropDraft {
@@ -107,7 +119,7 @@ function EmptyCanvas({ scale, spreadWmm, spreadHmm }: { scale: number; spreadWmm
   );
 }
 
-export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme, isCover, onFrameSelect, onTextSelect, onAddPage, onDeletePage, canDeletePage, pageLabel, pageIndex, pageCount, onPrevPage, onNextPage, onDuplicatePage, showGuides = true }: SpreadCanvasProps) {
+export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme, isCover, onFrameSelect, onTextSelect, onAddPage, onDeletePage, canDeletePage, pageLabel, pageIndex, pageCount, onPrevPage, onNextPage, onDuplicatePage, showGuides = true, readOnly = false }: SpreadCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const transformerRef = useRef<Konva.Transformer>(null);
@@ -131,6 +143,8 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
   const [cropMode, setCropMode] = useState<boolean>(false);
+  const [gutterWarningDismissed, setGutterWarningDismissed] = useState(false);
+  useEffect(() => { setGutterWarningDismissed(false); }, [spread.id]);
   const [cropDraft, setCropDraft] = useState<CropDraft | null>(null);
   const [dragSourceFrameId, setDragSourceFrameId] = useState<string | null>(null);
   const [dropTargetFrameId, setDropTargetFrameId] = useState<string | null>(null);
@@ -144,20 +158,34 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
   const bgAutoLayoutRef = useRef({ autoW: 0, autoH: 0 });
   const bgLayerImgNodeRefs = useRef<Map<string, Konva.Image>>(new Map());
   const bgLayerAutoLayoutRef = useRef<Map<string, { autoW: number; autoH: number }>>(new Map());
+  // ponytail: clipboard lives in a ref — no re-render needed, just a copy buffer
+  const clipboard = useRef<
+    | { type: "frame"; data: Frame }
+    | { type: "text"; data: TextBlock }
+    | { type: "shape"; data: ShapeBlock }
+    | { type: "sticker"; data: StickerBlock }
+    | null
+  >(null);
 
-  // Compute scale and offsets atomically from the same containerDims so they
-  // never disagree mid-render (fixes the "page shifts right" centering bug).
-  const scale = containerDims.w > 0 && containerDims.h > 0
+  // readOnly: fill the container symmetrically (no drawer offset, no margin).
+  // edit: reserve DRAWER_RESERVED_PX on the left so the floating drawer never overlaps the spread.
+  const availableW = readOnly
+    ? Math.max(0, containerDims.w)
+    : Math.max(0, containerDims.w - DRAWER_RESERVED_PX);
+  const margin = readOnly ? 0 : STAGE_MARGIN;
+  const scale = availableW > 0 && containerDims.h > 0
     ? Math.max(0, Math.min(
-        (containerDims.w - STAGE_MARGIN * 2) / spreadWmm,
-        (containerDims.h - STAGE_MARGIN * 2) / spreadHmm,
+        (availableW - margin * 2) / spreadWmm,
+        (containerDims.h - margin * 2) / spreadHmm,
       ))
     : 0;
   const spreadPxW = spreadWmm * scale;
   const spreadPxH = spreadHmm * scale;
   const pageWpx = size.pageWidthMm * scale;
   const safeZonePx = SAFE_ZONE_MM * scale;
-  const offsetX = containerDims.w > 0 && spreadPxW > 0 ? (containerDims.w - spreadPxW) / 2 : 0;
+  const offsetX = availableW > 0 && spreadPxW > 0
+    ? (readOnly ? 0 : DRAWER_RESERVED_PX) + (availableW - spreadPxW) / 2
+    : 0;
   const offsetY = containerDims.h > 0 && spreadPxH > 0 ? (containerDims.h - spreadPxH) / 2 : 0;
 
   // Clear spine selection whenever any other element is selected
@@ -184,17 +212,21 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
     const bold   = parseInt(weight) >= 600 || style === "bold";
     const italic = style === "italic";
     const konvaStyle = bold && italic ? "bold italic" : bold ? "bold" : italic ? "italic" : "normal";
+    // fontSize and every other px-based style value are stored in model units
+    // (the same space as x/y/width) — scale them to screen px here, exactly
+    // like every geometric prop, so text stays proportional to the page at
+    // any zoom and matches the Preview/export renderer (renderSpread.ts).
     return {
-      fontFamily: family, fontSize: size, fontStyle: konvaStyle, fill: t.fontColor ?? base.fill,
+      fontFamily: family, fontSize: size * scale, fontStyle: konvaStyle, fill: t.fontColor ?? base.fill,
       shadowEnabled:  !!(t.shadowColor),
       shadowColor:    t.shadowColor    ?? "rgba(0,0,0,0.5)",
-      shadowBlur:     t.shadowBlur     ?? 4,
-      shadowOffsetX:  t.shadowOffsetX  ?? 2,
-      shadowOffsetY:  t.shadowOffsetY  ?? 2,
+      shadowBlur:     (t.shadowBlur     ?? 4) * scale,
+      shadowOffsetX:  (t.shadowOffsetX  ?? 2) * scale,
+      shadowOffsetY:  (t.shadowOffsetY  ?? 2) * scale,
       strokeEnabled:  !!(t.stroke && (t.strokeWidth ?? 0) > 0),
       stroke:         t.stroke         ?? "#000000",
-      strokeWidth:    t.strokeWidth    ?? 1,
-      letterSpacing:  t.letterSpacing  ?? 0,
+      strokeWidth:    (t.strokeWidth    ?? 1) * scale,
+      letterSpacing:  (t.letterSpacing  ?? 0) * scale,
       textDecoration: t.textDecoration ?? "",
       opacity:        t.textOpacity    ?? 1,
     };
@@ -202,8 +234,8 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
 
 
   // Gutter warning (R-W5): frames crossing center with standard binding
-  const gutterFrames = framesCrossingGutter(spread, size);
-  const showGutterWarning = gutterFrames.length > 0 && project.binding === "standard";
+  const gutterFrames = !readOnly && project ? framesCrossingGutter(spread, size) : [];
+  const showGutterWarning = gutterFrames.length > 0 && project?.binding === "standard";
 
   // Single ResizeObserver — replaces both the old stageDims observer and useCanvasScale hook
   useEffect(() => {
@@ -361,6 +393,52 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
           };
         });
       }
+      if (e.key === "c" && (e.ctrlKey || e.metaKey)) {
+        if (selectedFrameIds.length === 1) {
+          const frame = spread.frames.find((f) => f.id === selectedFrameIds[0]);
+          if (frame) clipboard.current = { type: "frame", data: frame };
+        } else if (selectedTextId) {
+          const text = spread.texts.find((t) => t.id === selectedTextId);
+          if (text) clipboard.current = { type: "text", data: text };
+        } else if (selectedShapeId) {
+          const shape = (spread.shapes ?? []).find((sh) => sh.id === selectedShapeId);
+          if (shape) clipboard.current = { type: "shape", data: shape };
+        } else if (selectedStickerId) {
+          const sticker = (spread.stickers ?? []).find((st) => st.id === selectedStickerId);
+          if (sticker) clipboard.current = { type: "sticker", data: sticker };
+        }
+      }
+      if (e.key === "v" && (e.ctrlKey || e.metaKey)) {
+        const cb = clipboard.current;
+        if (!cb) return;
+        e.preventDefault();
+        const off = 5;
+        if (cb.type === "frame") {
+          const src = cb.data;
+          void updateSpread(spread.id, (s) => ({
+            ...s,
+            frames: [...s.frames, { ...src, id: nanoid(), x: src.x + off, y: src.y + off, z: Math.max(0, ...s.frames.map((f) => f.z)) + 1 }],
+          }));
+        } else if (cb.type === "text") {
+          const src = cb.data;
+          void updateSpread(spread.id, (s) => ({
+            ...s,
+            texts: [...s.texts, { ...src, id: nanoid(), x: src.x + off, y: src.y + off, z: Math.max(100, ...s.texts.map((t) => t.z)) + 1 }],
+          }));
+        } else if (cb.type === "shape") {
+          const src = cb.data;
+          void updateSpread(spread.id, (s) => ({
+            ...s,
+            shapes: [...(s.shapes ?? []), { ...src, id: nanoid(), x: src.x + off, y: src.y + off, z: Math.max(200, ...(s.shapes ?? []).map((sh) => sh.z)) + 1 }],
+          }));
+        } else if (cb.type === "sticker") {
+          const src = cb.data;
+          void updateSpread(spread.id, (s) => ({
+            ...s,
+            stickers: [...(s.stickers ?? []), { ...src, id: nanoid(), x: src.x + off, y: src.y + off }],
+          }));
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -466,11 +544,15 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
       if (!cropMode || !cropDraft || !cropMouseDownRef.current) return;
       const frame = spread.frames.find((f) => f.id === cropDraft.frameId);
       if (!frame) return;
-      const dx = (e.clientX - cropMouseDownRef.current.x) / scale;
-      const dy = (e.clientY - cropMouseDownRef.current.y) / scale;
+      // Raw screen-px delta over the frame's own px size — both sides of each
+      // ratio must share units. (Previously dx/dy were pre-divided by `scale`
+      // into mm while framePxW/H stayed in px, silently shrinking pan
+      // sensitivity by a factor of `scale` — at scale~2.2 you'd need ~2.2x
+      // the expected drag distance to reach the photo's true edges.)
+      const dx = e.clientX - cropMouseDownRef.current.x;
+      const dy = e.clientY - cropMouseDownRef.current.y;
       const framePxW = frame.width * scale;
       const framePxH = frame.height * scale;
-      // Translate mm delta to offsetX/Y fraction shift
       const newOffsetX = Math.max(0, Math.min(1, cropMouseDownRef.current.crop.offsetX - dx / framePxW));
       const newOffsetY = Math.max(0, Math.min(1, cropMouseDownRef.current.crop.offsetY - dy / framePxH));
       setCropDraft((d) => d ? { ...d, crop: { ...d.crop, offsetX: newOffsetX, offsetY: newOffsetY } } : d);
@@ -570,10 +652,14 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
       const others = spread.frames.filter((f) => f.id !== frameId);
       const result = snapRect({ x: xMm, y: yMm, width: moving.width, height: moving.height }, size, others);
 
+      // Clamp to spread bounds so Edit view and rendered output always match
+      const clampedX = Math.max(0, Math.min(result.x, Math.max(0, spreadWmm - moving.width)));
+      const clampedY = Math.max(0, Math.min(result.y, Math.max(0, spreadHmm - moving.height)));
+
       await updateSpread(spread.id, (s) => ({
         ...s,
         frames: s.frames.map((f) =>
-          f.id === frameId ? { ...f, x: result.x, y: result.y } : f,
+          f.id === frameId ? { ...f, x: clampedX, y: clampedY } : f,
         ),
       }));
     },
@@ -646,7 +732,7 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
       ta.style.minHeight = "24px";
       ta.style.background = "rgba(255,255,255,0.97)";
       ta.style.color = "#1c1917";
-      ta.style.border = "1px solid #8b5e2a";
+      ta.style.border = "1px solid #6d4aeb";
       ta.style.boxShadow = "0 4px 20px rgba(0,0,0,0.10)";
       ta.style.borderRadius = "4px";
       ta.style.padding = "4px";
@@ -711,8 +797,9 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
       // node.x/y is the rotation center — Group has no offsetX/Y, so node.x/y IS the center
       const centerX = (node.x() - offsetX) / scale;
       const centerY = (node.y() - offsetY) / scale;
-      const newX = centerX - newW / 2;
-      const newY = centerY - newH / 2;
+      // Clamp to spread bounds so Edit view and rendered output always match
+      const newX = Math.max(0, Math.min(centerX - newW / 2, Math.max(0, spreadWmm - newW)));
+      const newY = Math.max(0, Math.min(centerY - newH / 2, Math.max(0, spreadHmm - newH)));
 
       // Keep photo at the same absolute visual scale: compensate crop.zoom for the
       // change in cover-fit base scale (so frame acts as a clip window, not a photo resizer).
@@ -725,7 +812,11 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
         const oldZoomBase = imgAspect > oldFrameAspect ? frame.height : frame.width;
         const newZoomBase = imgAspect > newFrameAspect ? newH : newW;
         if (newZoomBase > 0) {
-          const compensatedZoom = Math.max(0.5, frame.crop.zoom * oldZoomBase / newZoomBase);
+          // Zoom must never drop below 1 (the cover-fit minimum, enforced
+          // everywhere else — see the crop wheel handler below) or the photo
+          // becomes smaller than the frame in its constraining dimension,
+          // leaving a visible gap — the resize then reads as if it "reverted."
+          const compensatedZoom = Math.max(1, frame.crop.zoom * oldZoomBase / newZoomBase);
           newCrop = { ...frame.crop, zoom: compensatedZoom };
         }
       }
@@ -825,6 +916,34 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
     }));
   }, [spread.id, spread.shapes, spreadWmm, spreadHmm]);
 
+  // Adds a free-standing empty photo box the user can drag a photo into —
+  // there was previously no way to place a frame outside of applying a
+  // template. Sized generously (100 x 75mm) so it's easy to grab the corner
+  // handles immediately; resize/move already work on any frame regardless
+  // of mode (Transformer's resizeEnabled is unconditional, see below).
+  const handleAddPhotoBox = useCallback(async () => {
+    const width = 100, height = 75;
+    const newFrame: Frame = {
+      id: nanoid(),
+      x: spreadWmm / 2 - width / 2,
+      y: spreadHmm / 2 - height / 2,
+      width, height,
+      rotation: 0,
+      z: Math.max(0, ...spread.frames.map((f) => f.z)) + 1,
+      crop: { offsetX: 0.5, offsetY: 0.5, zoom: 1 },
+      border: null,
+    };
+    await updateSpread(spread.id, (s) => ({
+      ...s,
+      templateId: undefined,
+      frames: [...s.frames, newFrame],
+    }));
+    setSelectedFrameIds([newFrame.id]);
+    setSelectedTextId(null);
+    setSelectedStickerId(null);
+    setSelectedShapeId(null);
+  }, [spread.id, spread.frames, spreadWmm, spreadHmm]);
+
   const handleResetSpread = useCallback(async () => {
     await updateSpread(spread.id, (s) => {
       const base: Spread = {
@@ -892,9 +1011,9 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
   const sortedFrames = [...spread.frames].sort((a, b) => a.z - b.z);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Context toolbar — at the TOP of the edit view */}
-      <ContextToolbar
+    <div className={readOnly ? "h-full w-full flex flex-col" : "flex min-h-0 flex-1 flex-col"}>
+      {/* Context toolbar — only in interactive edit mode */}
+      {!readOnly && <ContextToolbar
         spread={spread}
         size={size}
         mode={mode}
@@ -913,6 +1032,7 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
         isCropMode={cropMode}
         onExitCropMode={() => void persistCropAndExit()}
         onAddBanner={(type) => void handleAddBanner(type)}
+        onAddPhotoBox={() => void handleAddPhotoBox()}
         onAddPage={onAddPage}
         onDeletePage={onDeletePage}
         canDeletePage={canDeletePage}
@@ -930,33 +1050,41 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
           setSelectedShapeId(null);
           setSelectedSpine(false);
         }}
-      />
+      />}
 
       {/* Gutter warning (R-W5) */}
-      {showGutterWarning && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-amber-700/40 bg-amber-900/20 px-4 py-1.5">
+      {!readOnly && showGutterWarning && !gutterWarningDismissed && (
+        <div className="relative z-40 flex shrink-0 items-center gap-2 border-b border-amber-700/40 bg-amber-900/20 px-4 py-1.5">
           <span className="text-[12px] text-amber-400">
             ⚠ A frame crosses the center fold — use Layflat binding or keep subjects off the gutter (R-W5)
           </span>
+          <button
+            type="button"
+            onClick={() => setGutterWarningDismissed(true)}
+            className="ml-auto text-[11px] text-amber-400/60 hover:text-amber-400 transition-colors"
+            title="Dismiss warning"
+          >
+            ✕
+          </button>
         </div>
       )}
 
       {/* Canvas area */}
       <div
         ref={containerRef}
-        className="relative min-h-0 flex-1 bg-[#dedad4]"
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        onMouseDown={cropMode ? handleCropMouseDown : undefined}
-        onMouseMove={cropMode ? handleCropMouseMove : undefined}
-        onMouseUp={cropMode ? handleCropMouseUp : undefined}
-        onWheel={cropMode ? handleCropWheel : undefined}
-        style={{ cursor: cropMode ? "move" : "default" }}
+        className="relative min-h-0 flex-1 bg-[#f0f0f0]"
+        onDrop={readOnly ? undefined : handleDrop}
+        onDragOver={readOnly ? undefined : handleDragOver}
+        onMouseDown={readOnly || !cropMode ? undefined : handleCropMouseDown}
+        onMouseMove={readOnly || !cropMode ? undefined : handleCropMouseMove}
+        onMouseUp={readOnly || !cropMode ? undefined : handleCropMouseUp}
+        onWheel={readOnly || !cropMode ? undefined : handleCropWheel}
+        style={{ cursor: cropMode && !readOnly ? "move" : "default" }}
       >
         {/* Vignette */}
         <div
           className="pointer-events-none absolute inset-0 z-10"
-          style={{ background: "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.3) 100%)" }}
+          style={{ background: "radial-gradient(ellipse at center, transparent 65%, rgba(0,0,0,0.1) 100%)" }}
         />
 
         {/* Cover page labels — Back Cover / Spine / Front Cover */}
@@ -985,7 +1113,8 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
             ref={stageRef}
             width={containerDims.w}
             height={containerDims.h}
-            onClick={handleStageClick}
+            onClick={readOnly ? undefined : handleStageClick}
+            listening={!readOnly}
             style={{ display: "block" }}
           >
             {/* Background layer */}
@@ -1010,7 +1139,7 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
                     : undefined
                 }
                 shadowBlur={40}
-                shadowColor="rgba(0,0,0,0.55)"
+                shadowColor="rgba(0,0,0,0.35)"
                 shadowOffsetY={12}
               />
               {/* Photo background — interactive: click to select, drag to reposition, Transformer handles to resize */}
@@ -1215,285 +1344,304 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
 
             {/* Frames layer */}
             <Layer ref={frameLayerRef}>
-              {sortedFrames.map((frame) => {
-                const cropDraftForFrame =
-                  cropMode && cropDraft?.frameId === frame.id ? cropDraft.crop : null;
-                return (
-                  <FrameNode
-                    key={frame.id}
-                    frame={{
-                      ...frame,
-                      x: frame.x + offsetX / scale,
-                      y: frame.y + offsetY / scale,
-                    }}
-                    spread={spread}
-                    scale={scale}
-                    isSelected={selectedFrameIds.includes(frame.id)}
-                    isCropMode={cropMode && selectedFrameIds.includes(frame.id)}
-                    dragSourceFrameId={dragSourceFrameId}
-                    theme={theme}
-                    spreadFilter={spread.filter}
-                    onSelect={handleFrameSelect}
-                    onDoubleClick={handleFrameDoubleClick}
-                    onDragStart={handleFrameDragStart}
-                    onDragMove={handleFrameDragMove}
-                    onDragEnd={handleFrameDragEnd}
-                    onDropTarget={setDropTargetFrameId}
-                    onDropTargetLeave={() => setDropTargetFrameId(null)}
-                    cropDraft={cropDraftForFrame}
-                    onImageLoaded={handleImageLoaded}
-                  />
-                );
-              })}
-              {/* Transformer — resize always on, rotate in free mode only */}
-              <Transformer
-                ref={transformerRef}
-                resizeEnabled={true}
-                rotateEnabled={mode === "free"}
-                borderStroke="#c9a36a"
-                borderStrokeWidth={1.5}
-                anchorStroke="#c9a36a"
-                anchorFill="#c9a36a"
-                anchorSize={8}
-                onTransformEnd={() => {
-                  if (selectedFrameIds.length !== 1) return;
-                  void handleTransformEnd(selectedFrameIds[0]);
-                }}
-              />
-            </Layer>
-
-            {/* Snap guides layer */}
-            <Layer listening={false}>
-              {snapGuides.map((guide, i) =>
-                guide.axis === "x" ? (
-                  <Line
-                    key={i}
-                    points={[offsetX + guide.at * scale, 0, offsetX + guide.at * scale, containerDims.h]}
-                    stroke="#c9a36a"
-                    strokeWidth={1}
-                    dash={[4, 3]}
-                  />
-                ) : (
-                  <Line
-                    key={i}
-                    points={[0, offsetY + guide.at * scale, containerDims.w, offsetY + guide.at * scale]}
-                    stroke="#c9a36a"
-                    strokeWidth={1}
-                    dash={[4, 3]}
-                  />
-                ),
-              )}
-            </Layer>
-
-            {/* UI / text layer */}
-            <Layer>
-              {spread.texts
-                .filter((t) => t.id !== editingTextId)
-                .map((textBlock) => {
-                  const style = resolveTextStyle(textBlock);
+              {/* Clip to spread bounds — matches renderSpreadToCanvas canvas boundary */}
+              <Group clipX={offsetX} clipY={offsetY} clipWidth={spreadPxW} clipHeight={spreadPxH}>
+                {sortedFrames.map((frame) => {
+                  const cropDraftForFrame =
+                    cropMode && cropDraft?.frameId === frame.id ? cropDraft.crop : null;
                   return (
-                    <Text
-                      key={textBlock.id}
-                      id={`text-${textBlock.id}`}
-                      x={offsetX + textBlock.x * scale}
-                      y={offsetY + textBlock.y * scale}
-                      width={textBlock.width * scale}
-                      height={textBlock.height ? textBlock.height * scale : undefined}
-                      text={textBlock.uppercase ? textBlock.text.toUpperCase() : textBlock.text}
-                      fontSize={style.fontSize}
-                      fontFamily={style.fontFamily}
-                      fontStyle={style.fontStyle}
-                      fill={style.fill}
-                      align={textBlock.align}
-                      verticalAlign={textBlock.verticalAlign ?? "top"}
-                      rotation={textBlock.rotation}
-                      shadowEnabled={style.shadowEnabled}
-                      shadowColor={style.shadowColor}
-                      shadowBlur={style.shadowBlur}
-                      shadowOffsetX={style.shadowOffsetX}
-                      shadowOffsetY={style.shadowOffsetY}
-                      strokeEnabled={style.strokeEnabled}
-                      stroke={style.stroke}
-                      strokeWidth={style.strokeWidth}
-                      letterSpacing={style.letterSpacing}
-                      textDecoration={style.textDecoration}
-                      opacity={style.opacity}
-                      draggable
-                      onClick={() => {
-                        setSelectedTextId(textBlock.id);
-                        setSelectedFrameIds([]);
+                    <FrameNode
+                      key={frame.id}
+                      frame={{
+                        ...frame,
+                        x: frame.x + offsetX / scale,
+                        y: frame.y + offsetY / scale,
                       }}
-                      onDblClick={() => handleTextDblClick(textBlock)}
-                      onDragEnd={(e) => {
-                        const node = e.target;
-                        const newX = (node.x() - offsetX) / scale;
-                        const newY = (node.y() - offsetY) / scale;
-                        const tid = textBlock.id;
-                        void updateSpread(spread.id, (s) => ({
-                          ...s,
-                          texts: s.texts.map((t) => (t.id === tid ? { ...t, x: newX, y: newY } : t)),
-                        }));
-                      }}
+                      spread={spread}
+                      scale={scale}
+                      isSelected={selectedFrameIds.includes(frame.id)}
+                      isCropMode={cropMode && selectedFrameIds.includes(frame.id)}
+                      dragSourceFrameId={dragSourceFrameId}
+                      theme={theme}
+                      spreadFilter={spread.filter}
+                      onSelect={handleFrameSelect}
+                      onDoubleClick={handleFrameDoubleClick}
+                      onDragStart={handleFrameDragStart}
+                      onDragMove={handleFrameDragMove}
+                      onDragEnd={handleFrameDragEnd}
+                      onDropTarget={setDropTargetFrameId}
+                      onDropTargetLeave={() => setDropTargetFrameId(null)}
+                      cropDraft={cropDraftForFrame}
+                      onImageLoaded={handleImageLoaded}
                     />
                   );
                 })}
+              </Group>
+              {/* Transformer outside clip so handles stay visible at spread edge */}
+              {!readOnly && (
+                <Transformer
+                  ref={transformerRef}
+                  resizeEnabled={true}
+                  rotateEnabled={mode === "free"}
+                  borderStroke="#a78bfa"
+                  borderStrokeWidth={1.5}
+                  anchorStroke="#a78bfa"
+                  anchorFill="#a78bfa"
+                  anchorSize={8}
+                  onTransformEnd={() => {
+                    if (selectedFrameIds.length !== 1) return;
+                    void handleTransformEnd(selectedFrameIds[0]);
+                  }}
+                />
+              )}
+            </Layer>
+
+            {/* Snap guides layer — edit only */}
+            {!readOnly && (
+              <Layer listening={false}>
+                {snapGuides.map((guide, i) =>
+                  guide.axis === "x" ? (
+                    <Line
+                      key={i}
+                      points={[offsetX + guide.at * scale, 0, offsetX + guide.at * scale, containerDims.h]}
+                      stroke="#a78bfa"
+                      strokeWidth={1}
+                      dash={[4, 3]}
+                    />
+                  ) : (
+                    <Line
+                      key={i}
+                      points={[0, offsetY + guide.at * scale, containerDims.w, offsetY + guide.at * scale]}
+                      stroke="#a78bfa"
+                      strokeWidth={1}
+                      dash={[4, 3]}
+                    />
+                  ),
+                )}
+              </Layer>
+            )}
+
+            {/* UI / text layer */}
+            <Layer>
+              <Group clipX={offsetX} clipY={offsetY} clipWidth={spreadPxW} clipHeight={spreadPxH}>
+                {spread.texts
+                  .filter((t) => t.id !== editingTextId)
+                  .map((textBlock) => {
+                    const style = resolveTextStyle(textBlock);
+                    return (
+                      <Text
+                        key={textBlock.id}
+                        id={`text-${textBlock.id}`}
+                        x={offsetX + textBlock.x * scale}
+                        y={offsetY + textBlock.y * scale}
+                        width={Math.min(textBlock.width, spreadWmm - textBlock.x) * scale}
+                        height={textBlock.height ? textBlock.height * scale : undefined}
+                        text={textBlock.uppercase ? textBlock.text.toUpperCase() : textBlock.text}
+                        fontSize={style.fontSize}
+                        fontFamily={style.fontFamily}
+                        fontStyle={style.fontStyle}
+                        fill={style.fill}
+                        align={textBlock.align}
+                        verticalAlign={textBlock.verticalAlign ?? "top"}
+                        rotation={textBlock.rotation}
+                        shadowEnabled={style.shadowEnabled}
+                        shadowColor={style.shadowColor}
+                        shadowBlur={style.shadowBlur}
+                        shadowOffsetX={style.shadowOffsetX}
+                        shadowOffsetY={style.shadowOffsetY}
+                        strokeEnabled={style.strokeEnabled}
+                        stroke={style.stroke}
+                        strokeWidth={style.strokeWidth}
+                        letterSpacing={style.letterSpacing}
+                        textDecoration={style.textDecoration}
+                        opacity={style.opacity}
+                        draggable
+                        onClick={() => {
+                          setSelectedTextId(textBlock.id);
+                          setSelectedFrameIds([]);
+                        }}
+                        onDblClick={() => handleTextDblClick(textBlock)}
+                        onDragEnd={(e) => {
+                          const node = e.target;
+                          const newX = (node.x() - offsetX) / scale;
+                          const newY = (node.y() - offsetY) / scale;
+                          const tid = textBlock.id;
+                          void updateSpread(spread.id, (s) => ({
+                            ...s,
+                            texts: s.texts.map((t) => (t.id === tid ? { ...t, x: newX, y: newY } : t)),
+                          }));
+                        }}
+                      />
+                    );
+                  })}
+              </Group>
               {/* Width + height resize handles for selected text block */}
-              <Transformer
-                ref={textTransformerRef}
-                resizeEnabled
-                rotateEnabled={true}
-                enabledAnchors={["middle-left", "middle-right", "top-center", "bottom-center", "top-left", "top-right", "bottom-left", "bottom-right"]}
-                borderStroke="#c9a36a"
-                borderStrokeWidth={1}
-                borderDash={[4, 3]}
-                anchorStroke="#c9a36a"
-                anchorFill="white"
-                anchorSize={8}
-                anchorStyleFunc={(anchor) => {
-                  if (anchor.hasName("rotater")) {
-                    anchor.cornerRadius(anchor.width() / 2);
-                    anchor.fill("#c9a36a");
-                    anchor.stroke("#8b5e2a");
-                    anchor.strokeWidth(1);
+              {!readOnly && (
+                <Transformer
+                  ref={textTransformerRef}
+                  resizeEnabled
+                  rotateEnabled={true}
+                  enabledAnchors={["middle-left", "middle-right", "top-center", "bottom-center", "top-left", "top-right", "bottom-left", "bottom-right"]}
+                  borderStroke="#a78bfa"
+                  borderStrokeWidth={1}
+                  borderDash={[4, 3]}
+                  anchorStroke="#a78bfa"
+                  anchorFill="white"
+                  anchorSize={8}
+                  anchorStyleFunc={(anchor) => {
+                    if (anchor.hasName("rotater")) {
+                      anchor.cornerRadius(anchor.width() / 2);
+                      anchor.fill("#a78bfa");
+                      anchor.stroke("#6d4aeb");
+                      anchor.strokeWidth(1);
+                    }
+                  }}
+                  boundBoxFunc={(oldBox, newBox) =>
+                    newBox.width < 20 * scale || newBox.height < 10 * scale ? oldBox : newBox
                   }
-                }}
-                boundBoxFunc={(oldBox, newBox) =>
-                  newBox.width < 20 * scale || newBox.height < 10 * scale ? oldBox : newBox
-                }
-                onTransformEnd={(e) => void handleTextTransformEnd(e.target)}
-              />
+                  onTransformEnd={(e) => void handleTextTransformEnd(e.target)}
+                />
+              )}
             </Layer>
 
             {/* Sticker layer — emoji decorations; above photos and text */}
             <Layer>
-              {(spread.stickers ?? []).map((sticker) => (
-                <Text
-                  key={sticker.id}
-                  id={`sticker-${sticker.id}`}
-                  x={offsetX + sticker.x * scale}
-                  y={offsetY + sticker.y * scale}
-                  text={sticker.emoji}
-                  fontSize={sticker.sizeMm * scale}
-                  opacity={sticker.opacity ?? 1}
-                  rotation={sticker.rotation}
-                  draggable
-                  onClick={() => {
-                    setSelectedStickerId(sticker.id);
-                    setSelectedTextId(null);
-                    setSelectedFrameIds([]);
-                  }}
-                  onDragEnd={(e) => {
-                    const node = e.target;
-                    const sid = sticker.id;
-                    const newX = (node.x() - offsetX) / scale;
-                    const newY = (node.y() - offsetY) / scale;
-                    void updateSpread(spread.id, (s) => ({
-                      ...s,
-                      stickers: (s.stickers ?? []).map((st) => st.id === sid ? { ...st, x: newX, y: newY } : st),
-                    }));
-                  }}
-                />
-              ))}
+              <Group clipX={offsetX} clipY={offsetY} clipWidth={spreadPxW} clipHeight={spreadPxH}>
+                {(spread.stickers ?? []).map((sticker) => (
+                  <Text
+                    key={sticker.id}
+                    id={`sticker-${sticker.id}`}
+                    x={offsetX + sticker.x * scale}
+                    y={offsetY + sticker.y * scale}
+                    text={sticker.emoji}
+                    fontSize={sticker.sizeMm * scale}
+                    opacity={sticker.opacity ?? 1}
+                    rotation={sticker.rotation}
+                    draggable
+                    onClick={() => {
+                      setSelectedStickerId(sticker.id);
+                      setSelectedTextId(null);
+                      setSelectedFrameIds([]);
+                    }}
+                    onDragEnd={(e) => {
+                      const node = e.target;
+                      const sid = sticker.id;
+                      const newX = Math.max(0, Math.min((node.x() - offsetX) / scale, spreadWmm));
+                      const newY = Math.max(0, Math.min((node.y() - offsetY) / scale, spreadHmm));
+                      void updateSpread(spread.id, (s) => ({
+                        ...s,
+                        stickers: (s.stickers ?? []).map((st) => st.id === sid ? { ...st, x: newX, y: newY } : st),
+                      }));
+                    }}
+                  />
+                ))}
+              </Group>
               {/* Resize + rotate transformer for selected sticker */}
-              <Transformer
-                ref={stickerTransformerRef}
-                resizeEnabled
-                rotateEnabled
-                keepRatio
-                borderStroke="#c9a36a"
-                borderStrokeWidth={1}
-                borderDash={[4, 3]}
-                anchorStroke="#c9a36a"
-                anchorFill="white"
-                anchorSize={8}
-                onTransformEnd={(e) => void handleStickerTransformEnd(e.target)}
-              />
+              {!readOnly && (
+                <Transformer
+                  ref={stickerTransformerRef}
+                  resizeEnabled
+                  rotateEnabled
+                  keepRatio
+                  borderStroke="#a78bfa"
+                  borderStrokeWidth={1}
+                  borderDash={[4, 3]}
+                  anchorStroke="#a78bfa"
+                  anchorFill="white"
+                  anchorSize={8}
+                  onTransformEnd={(e) => void handleStickerTransformEnd(e.target)}
+                />
+              )}
             </Layer>
 
             {/* Shapes layer — banners and decorative color fills; above frames and below stickers/text */}
             <Layer>
-              {[...(spread.shapes ?? [])].sort((a, b) => a.z - b.z).map((shape) => (
-                <Rect
-                  key={shape.id}
-                  id={`shape-${shape.id}`}
-                  x={offsetX + shape.x * scale}
-                  y={offsetY + shape.y * scale}
-                  width={shape.width * scale}
-                  height={shape.height * scale}
-                  fill={shape.fill}
-                  opacity={shape.opacity}
-                  rotation={shape.rotation}
-                  draggable
-                  onClick={(e) => {
-                    e.cancelBubble = true;
-                    setSelectedShapeId(shape.id);
-                    setSelectedFrameIds([]);
-                    setSelectedTextId(null);
-                    setSelectedStickerId(null);
-                  }}
-                  onDragEnd={(e) => {
-                    const node = e.target;
-                    const sid = shape.id;
+              <Group clipX={offsetX} clipY={offsetY} clipWidth={spreadPxW} clipHeight={spreadPxH}>
+                {[...(spread.shapes ?? [])].sort((a, b) => a.z - b.z).map((shape) => (
+                  <Rect
+                    key={shape.id}
+                    id={`shape-${shape.id}`}
+                    x={offsetX + shape.x * scale}
+                    y={offsetY + shape.y * scale}
+                    width={shape.width * scale}
+                    height={shape.height * scale}
+                    fill={shape.fill}
+                    opacity={shape.opacity}
+                    rotation={shape.rotation}
+                    draggable
+                    onClick={(e) => {
+                      e.cancelBubble = true;
+                      setSelectedShapeId(shape.id);
+                      setSelectedFrameIds([]);
+                      setSelectedTextId(null);
+                      setSelectedStickerId(null);
+                    }}
+                    onDragEnd={(e) => {
+                      const node = e.target;
+                      const sid = shape.id;
+                      const newX = Math.max(0, Math.min((node.x() - offsetX) / scale, Math.max(0, spreadWmm - shape.width)));
+                      const newY = Math.max(0, Math.min((node.y() - offsetY) / scale, Math.max(0, spreadHmm - shape.height)));
+                      void updateSpread(spread.id, (s) => ({
+                        ...s,
+                        shapes: (s.shapes ?? []).map((sh) =>
+                          sh.id === sid ? { ...sh, x: newX, y: newY } : sh,
+                        ),
+                      }));
+                    }}
+                  />
+                ))}
+              </Group>
+              {/* Transformer for selected shape — resize + rotate */}
+              {!readOnly && (
+                <Transformer
+                  ref={shapeTransformerRef}
+                  resizeEnabled
+                  rotateEnabled
+                  keepRatio={false}
+                  borderStroke="#a78bfa"
+                  borderStrokeWidth={1.5}
+                  anchorStroke="#a78bfa"
+                  anchorFill="white"
+                  anchorSize={8}
+                  onTransformEnd={() => {
+                    const node = shapeTransformerRef.current?.nodes()[0] as Konva.Rect | undefined;
+                    if (!node || !selectedShapeId) return;
+                    const scaleX = node.scaleX();
+                    const scaleY = node.scaleY();
+                    const sid = selectedShapeId;
+                    const shape = (spread.shapes ?? []).find((sh) => sh.id === sid);
+                    if (!shape) return;
+                    const newW = Math.max(5, shape.width * scaleX);
+                    const newH = Math.max(5, shape.height * scaleY);
                     const newX = (node.x() - offsetX) / scale;
                     const newY = (node.y() - offsetY) / scale;
+                    const newRot = node.rotation();
+                    node.scaleX(1);
+                    node.scaleY(1);
+                    node.width(newW * scale);
+                    node.height(newH * scale);
                     void updateSpread(spread.id, (s) => ({
                       ...s,
                       shapes: (s.shapes ?? []).map((sh) =>
-                        sh.id === sid ? { ...sh, x: newX, y: newY } : sh,
+                        sh.id === sid
+                          ? { ...sh, x: newX, y: newY, width: newW, height: newH, rotation: newRot }
+                          : sh,
                       ),
                     }));
                   }}
                 />
-              ))}
-              {/* Transformer for selected shape — resize + rotate */}
-              <Transformer
-                ref={shapeTransformerRef}
-                resizeEnabled
-                rotateEnabled
-                keepRatio={false}
-                borderStroke="#c9a36a"
-                borderStrokeWidth={1.5}
-                anchorStroke="#c9a36a"
-                anchorFill="white"
-                anchorSize={8}
-                onTransformEnd={() => {
-                  const node = shapeTransformerRef.current?.nodes()[0] as Konva.Rect | undefined;
-                  if (!node || !selectedShapeId) return;
-                  const scaleX = node.scaleX();
-                  const scaleY = node.scaleY();
-                  const sid = selectedShapeId;
-                  const shape = (spread.shapes ?? []).find((sh) => sh.id === sid);
-                  if (!shape) return;
-                  const newW = Math.max(5, shape.width * scaleX);
-                  const newH = Math.max(5, shape.height * scaleY);
-                  const newX = (node.x() - offsetX) / scale;
-                  const newY = (node.y() - offsetY) / scale;
-                  const newRot = node.rotation();
-                  node.scaleX(1);
-                  node.scaleY(1);
-                  node.width(newW * scale);
-                  node.height(newH * scale);
-                  void updateSpread(spread.id, (s) => ({
-                    ...s,
-                    shapes: (s.shapes ?? []).map((sh) =>
-                      sh.id === sid
-                        ? { ...sh, x: newX, y: newY, width: newW, height: newH, rotation: newRot }
-                        : sh,
-                    ),
-                  }));
-                }}
-              />
+              )}
             </Layer>
             {/* BG Transformer layer — topmost so its handles are never blocked by frame/text layers */}
-            <Layer>
+            {!readOnly && <Layer>
               <Transformer
                 ref={bgTransformerRef}
                 resizeEnabled={true}
                 rotateEnabled={false}
                 keepRatio={false}
-                borderStroke="#8b5e2a"
+                borderStroke="#6d4aeb"
                 borderStrokeWidth={1.5}
-                anchorStroke="#8b5e2a"
+                anchorStroke="#6d4aeb"
                 anchorFill="white"
                 anchorSize={8}
                 onTransformEnd={() => {
@@ -1542,12 +1690,12 @@ export function SpreadCanvas({ spread, project, size, mode, onModeChange, theme,
                   }
                 }}
               />
-            </Layer>
+            </Layer>}
           </Stage>
         )}
 
-        {/* Empty spread hint */}
-        {scale > 0 && spread.frames.length === 0 && (
+        {/* Empty spread hint — edit only */}
+        {!readOnly && scale > 0 && spread.frames.length === 0 && (
           <EmptyCanvas scale={scale} spreadWmm={spreadWmm} spreadHmm={spreadHmm} />
         )}
       </div>
