@@ -30,6 +30,7 @@ export interface PhotoAnalysis {
   cropHint?: "center" | "left-third" | "right-third" | "top" | "bottom"; // smart initial crop
   mood?: "joyful" | "tender" | "dramatic" | "serene" | "energetic" | "melancholy"; // emotional register
   lightQuality?: "golden" | "soft" | "dramatic" | "harsh" | "backlit" | "overcast"; // light character
+  description?: string; // literal one-sentence description of photo content; used for caption writing
 }
 
 // ─── Layout Style ──────────────────────────────────────────────────────────────
@@ -53,9 +54,9 @@ export const LAYOUT_STYLES: Record<LayoutStyle, LayoutStyleConfig> = {
     ratio: "40 : 60",
     typography: "Serif headings, generous leading",
     templateBias:
-      "Prefer breather-right, text-left-photo-right, panoramic-spread, and two-up. " +
+      "Prefer breather-right, panoramic-spread, and two-up. " +
       "Avoid grid-3x3 and pano-strip entirely. Use at most 2 grid-2x2 spreads in the whole book. " +
-      "Include at least 3 text-left-photo-right spreads to carry the narrative.",
+      "Use breather-right between chapters and after grids to give the book breathing room.",
   },
   gallery: {
     label: "Gallery Style",
@@ -65,7 +66,7 @@ export const LAYOUT_STYLES: Record<LayoutStyle, LayoutStyleConfig> = {
     templateBias:
       "Prefer full-bleed-spread, full-bleed-pages, hero-left-details, hero-right-details, and grid-2x2. " +
       "Use at most 2 breather-right spreads. Include grid-3x3 for the peak-energy sequence. " +
-      "Use text-left-photo-right only at the very start and very end of the book.",
+      "Use breather-right only at the very start and very end of the book.",
   },
   storyteller: {
     label: "Storyteller",
@@ -73,7 +74,7 @@ export const LAYOUT_STYLES: Record<LayoutStyle, LayoutStyleConfig> = {
     ratio: "55 : 45",
     typography: "Serif headings with sans-serif captions",
     templateBias:
-      "Open every chapter with a text-left-photo-right spread (one per chapter). " +
+      "Open every chapter with a full-bleed-spread or panoramic-spread. " +
       "Insert a breather-right every 4–5 spreads as a visual breath. " +
       "Include at least 2 panoramic-spread for scene-setting moments. " +
       "Mix hero and detail templates freely within each chapter so each feels distinct.",

@@ -50,6 +50,9 @@ function buildAITexts(
 
   const bgDark = design.bgColor ? isDarkHex(design.bgColor) : false;
 
+  // Font sizes in mm — match theme conventions (heading 18–28, body 12–14, caption 10–11)
+  const ROLE_FONT_SIZE: Record<TextRole, number> = { heading: 22, body: 13, caption: 10 };
+
   const make = (
     role: TextRole,
     text: string,
@@ -58,7 +61,7 @@ function buildAITexts(
     width: number,
     align: "left" | "center" | "right",
   ): TextBlock => {
-    const block: TextBlock = { id: nanoid(), role, text, x, y, width, rotation: 0, z: 100 + blocks.length, align };
+    const block: TextBlock = { id: nanoid(), role, text, x, y, width, rotation: 0, z: 100 + blocks.length, align, fontSize: ROLE_FONT_SIZE[role] };
     if (preset) {
       const spec = role === "heading" ? preset.heading : role === "body" ? preset.body : preset.caption;
       block.fontFamily = spec.family;

@@ -77,7 +77,8 @@ For each photo in order, output a JSON array — one object per photo:
     "colorTemperature": "warm|cool|neutral",
     "cropHint": "center|left-third|right-third|top|bottom",
     "mood": "joyful|tender|dramatic|serene|energetic|melancholy",
-    "lightQuality": "golden|soft|dramatic|harsh|backlit|overcast"
+    "lightQuality": "golden|soft|dramatic|harsh|backlit|overcast",
+    "description": "Bride and groom exchanging rings at the altar, warm candlelight"
   }
 ]
 
@@ -99,6 +100,7 @@ colorTemperature: dominant cast — warm (golden/amber), cool (blue/grey/teal), 
 cropHint: where the primary subject sits in frame
 mood: emotional register of this specific photo
 lightQuality: character of the light — golden (warm sunset/candle), soft (overcast/window), dramatic (hard shadows/contrast), harsh (midday/flash), backlit (rim light/silhouette), overcast (flat even light)
+description: one specific sentence describing what is literally visible — subjects, action, setting (e.g. "Two children running barefoot through tall grass at dusk"). This is used to write captions; be concrete, not interpretive.
 
 Output ONLY the JSON array, no other text.`;
 
@@ -139,6 +141,7 @@ Output ONLY the JSON array, no other text.`;
           cropHint: (raw as { cropHint?: string })?.cropHint as PhotoAnalysis["cropHint"] ?? "center",
           mood: (raw as { mood?: string })?.mood as PhotoAnalysis["mood"],
           lightQuality: (raw as { lightQuality?: string })?.lightQuality as PhotoAnalysis["lightQuality"],
+          description: (raw as { description?: string })?.description,
         });
       } else {
         results.push(FALLBACK_ANALYSIS(photo.id));

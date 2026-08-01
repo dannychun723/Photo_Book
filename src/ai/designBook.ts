@@ -25,7 +25,6 @@ const TEMPLATE_ENTRIES = [
   { id: "pano-strip",             required: false, line: "pano-strip — 3 photos in a horizontal row" },
   { id: "portrait-landscape",     required: false, line: "portrait-landscape — 2 photos, portrait + landscape pairing" },
   { id: "square-strip",           required: false, line: "square-strip — 3 square-cropped images in a strip" },
-  { id: "text-left-photo-right",  required: false, line: "text-left-photo-right — 1 photo + heading/body text; chapter openers only (max 1 per 5 spreads)" },
 ];
 
 const ALL_TEMPLATES = TEMPLATE_ENTRIES.map((t) => t.line).join("\n");
@@ -73,9 +72,10 @@ function buildDesignTool() {
           description:
             "Choose ONE typography preset for the ENTIRE book — applied consistently to all heading, body, and caption text on every spread. " +
             "Pick based on occasion and mood: weddings/portraits/heritage → Classic Editorial, Romantic Script, or Luxury Cinzel; " +
-            "travel/events/documentary → Documentary or Modern Bold; family/newborn → Family Warmth or Warm Humanist; " +
-            "fine-art/gallery/luxury lifestyle → Kinfolk Minimal or Minimal Clean; editorial contrast → Editorial Contrast; " +
-            "fine-art with depth → Contemporary Fraunces; all-serif richness → Heritage Serif.",
+            "travel/events/documentary → Documentary or Fraunces Studio; family/lifestyle → Modern Warmth or Baskerville Suite; " +
+            "newborn → Romantic Script or Modern Warmth; " +
+            "fine-art/gallery/luxury → Kinfolk Minimal or Julius Gallery; editorial contrast → Editorial Contrast; " +
+            "fine-art with depth → Fraunces Studio; all-serif richness → Heritage Serif.",
         },
         spineColor: {
           type: "string" as const,
@@ -105,12 +105,12 @@ function buildDesignTool() {
               title: {
                 type: "string" as const,
                 description:
-                  "Heading text — 6–10 words, a complete descriptive phrase that tells a small story about this moment. REQUIRED for 'text-left-photo-right' and 'breather-right'. Not a single noun or adjective — write a phrase: 'The afternoon she learned to throw stones', 'Everything golden at the edge of the lake'.",
+                  "Heading text — 6–10 words, a complete descriptive phrase that tells a small story about this moment. REQUIRED for 'breather-right'. Not a single noun or adjective — write a phrase: 'The afternoon she learned to throw stones', 'Everything golden at the edge of the lake'.",
               },
               body: {
                 type: "string" as const,
                 description:
-                  "Body text for 'text-left-photo-right' only — evocative prose, not descriptive. Write as many words as the moment deserves; one rich sentence or two is ideal. Often better left empty for minimalist layouts.",
+                  "Body text — evocative prose, not descriptive. Write as many words as the moment deserves; one rich sentence or two is ideal. Usually leave empty.",
               },
               caption: {
                 type: "string" as const,
@@ -211,6 +211,7 @@ export async function designBook(
     mood: a.mood ?? "serene",
     light: a.lightQuality ?? "soft",
     date: dateGroupByPhotoId.get(a.photoId) ?? "D1",
+    desc: a.description ?? "",
   }));
 
   const availableTemplates = pickTemplates(attempt);
@@ -256,17 +257,17 @@ CORE LAYOUT RULES — follow every one precisely:
    - Each photo has a \`date\` field (D1 = first calendar day, D2 = second, etc.). This book spans ${totalDays} day${totalDays === 1 ? "" : "s"}.
    - Photos with the SAME date MUST appear on consecutive spreads — preserve chronological order within each day
    - NEVER place photos from different date groups on the same spread (a D1 and D2 photo must never share one spread)
-   - When a new date group begins, open that section with a natural chapter break: breather-right, full-bleed-spread, or text-left-photo-right
+   - When a new date group begins, open that section with a natural chapter break: breather-right or full-bleed-spread
    - The \`date\` field is internal ordering metadata ONLY — NEVER write "D1", "D2", "Day 1", "Day 2", or any date-derived label in chapterHint, title, body, or caption. Use evocative narrative or location labels instead.
 8. Spread count: output at least ${targetSpreads} spreads; add more only if required so every photo has a slot
 9. Template IDs: use exact identifiers from the list above
 
 TEXT RULES — short, clean, eye-catching wording only:
-• "text-left-photo-right": set title (6–10 words — a descriptive phrase, not a label: "The afternoon she learned to throw stones") + body (evocative prose, one or two rich sentences)
 • "breather-right": set title (6–10 words — quiet, poetic, a complete thought: "Everything golden at the edge of the lake")
-• "panoramic-spread": set caption (≤6 words — location or single atmospheric word/phrase)
+• "panoramic-spread": set caption (≤8 words — one atmospheric phrase about the scene or location)
 • "portrait-landscape", "two-up", "hero-left-details", "hero-right-details", "pano-strip", "square-strip": set caption (1–2 sentences, 15–25 words — describe the moment or emotion)
-• CAPTIONS must be full sentences, not labels. Write 15–30 words that say something true about the photo: the light, the feeling, a small detail that would otherwise go unnoticed. Think photo essay, not Instagram hashtag.
+• CAPTIONS must reference what is ACTUALLY IN THE PHOTO. Each photo has a "desc" field with a literal description — USE IT. Write 15–30 words that say something true and specific. Think photo essay, not Instagram hashtag.
+• DO NOT write generic filler captions. If you cannot write something specific, write nothing.
 • Caption tone by occasion — write with this register:
   - wedding: lyrical & intimate — describe the tenderness, the light, the faces. "She laughed so hard her shoulders shook, and he couldn't stop watching her."
   - travel: present-tense observation — "The market is already full at six, and the coffee arrives sweet and thick in a glass the size of a fist."
@@ -279,7 +280,7 @@ TEXT RULES — short, clean, eye-catching wording only:
 BORDER RULES — set borderStyle for every spread:
 • full-bleed-spread, full-bleed-pages, panoramic-spread, grid-2x2, grid-3x3, pano-strip, square-strip → "none"
 • two-up, hero-left-details, hero-right-details, portrait-landscape → "white"
-• text-left-photo-right, breather-right → "none"
+• breather-right → "none"
 • Override allowed if a specific mood calls for it
 
 GRAIN RULES — add photoGrain for vintage/film aesthetic:
@@ -304,7 +305,7 @@ NEGATIVE RULES — these patterns kill the quality of any photobook:
 • NEVER assign a filler-role photo to a hero frame (full-bleed-spread, panoramic-spread, or the large slot in hero-left/right-details)
 • NEVER repeat the same template on back-to-back spreads (already a core rule — this is a reminder it cannot be waived)
 • NEVER use generic chapter labels like "Photos", "Memories", "Chapter 1" — every label must be evocative and specific
-• NEVER put more than 2 text-left-photo-right spreads in any 6-spread window — excessive text breaks visual flow
+• NEVER put more than 2 breather-right spreads in any 6-spread window — excessive whitespace breaks visual flow
 • AVOID placing cool-temperature photos immediately after warm-temperature photos with no transition spread
 
 COVER RULES:
